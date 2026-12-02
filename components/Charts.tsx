@@ -58,21 +58,22 @@ export function AreaChart({ logs, days = 90 }: { logs: Log[]; days?: number }) {
 }
 
 const NO_CATEGORY = "ไม่ระบุหมวด";
+export const CYCLE_WORK = "งวดงาน"; // work done on the cycle pages, shown beside the categories
 const catName = (l: Log, categories: WorkCategory[]) => categories.find((c) => c.id === l.categoryId)?.name ?? (l.area || NO_CATEGORY);
 
 /** Entries per week, stacked by work category. */
-export function CategoryWeeklyChart({ logs, categories, weeks = 12 }: { logs: Log[]; categories: WorkCategory[]; weeks?: number }) {
+export function CategoryWeeklyChart({ logs, categories, cycleDays = [], weeks = 12 }: { logs: Log[]; categories: WorkCategory[]; cycleDays?: string[]; weeks?: number }) {
   const start = addDays(monday(today()), -7 * (weeks - 1));
-  const names = [...new Set([...categories.map((c) => c.name), ...logs.map((l) => catName(l, categories))])];
+  const names = [...new Set([...categories.map((c) => c.name), ...logs.map((l) => catName(l, categories)), ...(cycleDays.length ? [CYCLE_WORK] : [])])];
   const data = Array.from({ length: weeks }, (_, i) => {
     const from = addDays(start, i * 7);
     const to = addDays(from, 6);
     const row: Record<string, string | number> = { week: fmtShort(from) };
-    names.forEach((n) => (row[n] = logs.filter((l) => l.date >= from && l.date <= to && catName(l, categories) === n).length));
+    names.forEach((n) => (row[n] = (logs.filter((l) => l.date >= from && l.date <= to && catName(l, categories) === n).length) + (n === CYCLE_WORK ? cycleDays.filter((d) => d >= from && d <= to).length : 0)));
     return row;
   });
   const used = names.filter((n) => data.some((d) => Number(d[n]) > 0));
-  const color = (n: string) => categories.find((c) => c.name === n)?.color ?? "var(--faint)";
+  const color = (n: string) => categories.find((c) => c.name === n)?.color ?? (n === CYCLE_WORK ? "var(--info)" : "var(--faint)");
   return (
     <div>
       <div className="h-56">
@@ -97,16 +98,17 @@ export function CategoryWeeklyChart({ logs, categories, weeks = 12 }: { logs: Lo
   );
 }
 
-/** Where the effort went by category: minutes when entries carry a time, otherwise the number of entries. */
-export function CategoryShare({ logs, categories, days = 30 }: { logs: Log[]; categories: WorkCategory[]; days?: number }) {
+/** Where the work went by category, counted in entries (time spent is rarely filled in, so it is not used). */
+export function CategoryShare({ logs, categories, cycleDays = [], days = 30 }: { logs: Log[]; categories: WorkCategory[]; cycleDays?: string[]; days?: number }) {
   const from = addDays(today(), -days + 1);
   const recent = logs.filter((l) => l.date >= from);
-  const byMinutes = recent.some((l) => l.minutes);
   const sums = new Map<string, number>();
   recent.forEach((l) => {
     const n = catName(l, categories);
-    sums.set(n, (sums.get(n) ?? 0) + (byMinutes ? (l.minutes ?? 0) : 1));
+    sums.set(n, (sums.get(n) ?? 0) + 1);
   });
+  const cycleN = cycleDays.filter((d) => d >= from).length;
+  if (cycleN) sums.set(CYCLE_WORK, cycleN);
   const data = [...sums.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, v]) => ({ name, v }));
   if (!data.length) return <p className="py-10 text-center text-sm text-muted">ยังไม่มีงานใน {days} วันล่าสุด</p>;
   return (
@@ -116,9 +118,9 @@ export function CategoryShare({ logs, categories, days = 30 }: { logs: Log[]; ca
           <CartesianGrid horizontal={false} stroke="var(--line)" />
           <XAxis type="number" allowDecimals={false} tick={axis} tickLine={false} axisLine={false} />
           <YAxis type="category" dataKey="name" width={120} tick={axis} tickLine={false} axisLine={false} />
-          <Tooltip {...tip} formatter={(v) => [v, byMinutes ? "นาที" : "รายการ"]} />
+          <Tooltip {...tip} formatter={(v) => [v, "รายการ"]} />
           <Bar dataKey="v" radius={[0, 3, 3, 0]} barSize={16}>
-            {data.map((d) => <Cell key={d.name} fill={categories.find((c) => c.name === d.name)?.color ?? "var(--faint)"} />)}
+            {data.map((d) => <Cell key={d.name} fill={categories.find((c) => c.name === d.name)?.color ?? (d.name === CYCLE_WORK ? "var(--info)" : "var(--faint)")} />)}
           </Bar>
         </BarChart>
       </ResponsiveContainer>

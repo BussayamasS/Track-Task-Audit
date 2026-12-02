@@ -4,10 +4,10 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { applyTemplate, deleteCycle, saveCycle } from "@/app/actions";
 import { monthLabel, prevMonth, today } from "@/lib/dates";
-import type { Cycle } from "@/lib/types";
+import type { Cycle, CycleKind, TemplateItem } from "@/lib/types";
 import { Field, FormFoot, Modal, Row, toast, toastError } from "./ui";
 
-export function CycleDialog({ cycle, templateCount, onClose }: { cycle?: Cycle | null; templateCount: number; onClose: () => void }) {
+export function CycleDialog({ cycle, kinds, template, onClose }: { cycle?: Cycle | null; kinds: CycleKind[]; template: TemplateItem[]; onClose: () => void }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   // A cycle is named after the month of the data it checks (November) and is worked early the month after (December).
@@ -17,23 +17,30 @@ export function CycleDialog({ cycle, templateCount, onClose }: { cycle?: Cycle |
   const [autoMonth, setAutoMonth] = useState(!cycle);
   const [autoLabel, setAutoLabel] = useState(!cycle);
   const [fromTemplate, setFromTemplate] = useState(true);
+  const [kindId, setKindId] = useState(cycle?.kindId ?? kinds[0]?.id ?? 1);
+  const templateCount = template.filter((x) => x.kindId === kindId).length;
+  // with several kinds the name carries the kind: "M81 พฤศจิกายน 2569"; with one it stays "งวด พฤศจิกายน 2569"
+  const nameFor = (month: string, kid: number) => {
+    const kn = kinds.find((k) => k.id === kid)?.name;
+    return kinds.length > 1 && kn ? `${kn} ${monthLabel(month).replace(/^งวด\s*/, "")}` : monthLabel(month);
+  };
   const [f, setF] = useState({
     month: cycle?.month ?? mo,
-    label: cycle?.label ?? monthLabel(mo),
+    label: cycle?.label ?? nameFor(mo, cycle?.kindId ?? kinds[0]?.id ?? 1),
     preDate: cycle?.preDate ?? "",
     startDate: cycle?.startDate ?? "",
     endDate: cycle?.endDate ?? "",
     note: cycle?.note ?? "",
   });
   /** Change the data month and refresh the name while it is still on automatic. */
-  const withMonth = (next: typeof f, month: string) => ({ ...next, month, label: autoLabel ? monthLabel(month) : next.label });
+  const withMonth = (next: typeof f, month: string) => ({ ...next, month, label: autoLabel ? nameFor(month, kindId) : next.label });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     start(async () => {
       try {
-        await saveCycle({ ...f, id: cycle?.id, fromTemplate: !cycle && fromTemplate });
+        await saveCycle({ ...f, id: cycle?.id, kindId, fromTemplate: !cycle && fromTemplate });
         toast("บันทึกงวดแล้ว");
         router.refresh();
         onClose();
@@ -63,6 +70,14 @@ export function CycleDialog({ cycle, templateCount, onClose }: { cycle?: Cycle |
   return (
     <Modal title={cycle ? "แก้ไขงวด" : "งวดใหม่"} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-3 px-5 py-4" autoComplete="off">
+        {kinds.length > 1 && (
+          <Field label="ประเภทงวด" htmlFor="c_kind">
+            <select id="c_kind" className="input" value={kindId}
+              onChange={(e) => { const k = Number(e.target.value); setKindId(k); if (!cycle && autoLabel) setF({ ...f, label: nameFor(f.month, k) }); }}>
+              {kinds.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+            </select>
+          </Field>
+        )}
         <Row>
           <Field label="งวดเดือน (เดือนของข้อมูลที่ตรวจ)" htmlFor="c_month">
             <input id="c_month" className="input" type="month" value={f.month} required

@@ -27,7 +27,7 @@ const GROUPS: { label: string; items: { href: string; label: string; icon: Lucid
     label: "ประสานงาน",
     items: [
       { href: "/topics", label: "หัวข้อที่คุย", icon: MessagesSquare },
-      { href: "/cycles", label: "งวดงาน M9", icon: CalendarRange },
+      { href: "/cycles", label: "งวดงาน", icon: CalendarRange },
     ],
   },
   { label: "ระบบ", items: [{ href: "/team", label: "ทีม", icon: Users }, { href: "/settings", label: "ตั้งค่า", icon: Cog }] },

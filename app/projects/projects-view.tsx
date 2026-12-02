@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { fetchFolderActivity, setLogStatus, syncDocumentedStatuses } from "@/app/actions";
+import { analyzeUpload, fetchFolderActivity, setLogStatus, syncDocumentedStatuses } from "@/app/actions";
+import { localFolderSupported, pickLocalFolder, savedFolderName, scanLocalFolder } from "@/lib/local-folder";
 import { CommitImport } from "@/components/CommitImport";
 import { LogDialog } from "@/components/LogDialog";
 import { Empty, PageHead, Pill, toast, toastError, uniq } from "@/components/ui";
@@ -25,7 +26,7 @@ const tally = (days: DayActivity[]) => ({
 const clock = (ms: number) => new Date(ms).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const delta = (n: number) => (n > 0 ? ` (+${n})` : n < 0 ? ` (${n})` : "");
 
-export function ProjectsView({ projects, logs }: { projects: Project[]; logs: Log[] }) {
+export function ProjectsView({ projects, logs, userId }: { projects: Project[]; logs: Log[]; userId: number }) {
   const router = useRouter();
   const [id, setId] = useState(projects[0]?.id ?? 0);
   const [statusFilter, setStatusFilter] = useState<LogStatus | null>(null);
@@ -43,6 +44,36 @@ export function ProjectsView({ projects, logs }: { projects: Project[]; logs: Lo
   const [editing, setEditing] = useState<Log | null>(null);
   const [savingStatus, startStatus] = useTransition();
   const project = projects.find(p => p.id === id);
+  // a folder on the visitor's own computer, read by their browser (for projects with no folder on the server)
+  const [localName, setLocalName] = useState<string | null>(null);
+  const [localOk, setLocalOk] = useState(false);
+  useEffect(() => { setLocalOk(localFolderSupported()); }, []);
+  useEffect(() => { let on = true; savedFolderName(userId, id).then(n => { if (on) setLocalName(n); }); return () => { on = false; }; }, [userId, id]);
+  async function scanLocal() {
+    setLoading(true);
+    try {
+      const scanned = await scanLocalFolder(userId, id, from, to);
+      const days = await analyzeUpload(id, from, to, scanned.files, scanned.docs);
+      const scan: Scan = { key: activityKey, projectId: id, days, at: Date.now() };
+      lastScan.current = scan;
+      setActivityResult(scan);
+      const t = tally(days);
+      toast(`อ่านโฟลเดอร์ในเครื่องแล้ว ไฟล์ที่แก้ ${t.files} · บันทึกในเอกสาร ${t.notes}${scanned.truncated ? " (โฟลเดอร์ใหญ่มาก อ่านได้ไม่ครบ)" : ""}`);
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setLoading(false);
+    }
+  }
+  async function chooseLocal() {
+    try {
+      setLocalName(await pickLocalFolder(userId, id));
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return; // closed the picker
+      return toastError(e);
+    }
+    await scanLocal();
+  }
   const activityKey = JSON.stringify([id, project?.repoPath ?? "", from, to]);
   const activity = activityResult && activityResult.projectId === id ? activityResult.days.filter(d => d.date >= from && d.date <= to) : null;
   const records = logs.filter(l => l.projectId === id);
@@ -157,7 +188,20 @@ export function ProjectsView({ projects, logs }: { projects: Project[]; logs: Lo
                 <button key={n} type="button" aria-pressed={followToday && from === addDays(today(), -n + 1)} onClick={() => { setFrom(addDays(today(), -n + 1)); setTo(today()); setFollowToday(true); }}>{label}</button>
               ))}
             </div>
-            <button className="btn" disabled={loading || !project.repoPath || from > to} onClick={updateFromFolder}>{loading ? "กำลังอ่าน..." : "อัปเดตจากโฟลเดอร์"}</button>
+            {project.repoPath ? (
+              <button className="btn" disabled={loading || from > to} onClick={updateFromFolder}>{loading ? "กำลังอ่าน..." : "อัปเดตจากโฟลเดอร์"}</button>
+            ) : localOk ? (
+              localName ? (
+                <>
+                  <button className="btn btn-primary" disabled={loading || from > to} onClick={scanLocal} title="อ่านโฟลเดอร์ในเครื่องคุณอีกครั้ง">{loading ? "กำลังอ่าน..." : "อัปเดตจากโฟลเดอร์ในเครื่อง"}</button>
+                  <button className="btn btn-ghost btn-sm" disabled={loading} onClick={chooseLocal} title={"โฟลเดอร์ที่เลือกไว้: " + localName}>เปลี่ยนโฟลเดอร์ ({localName})</button>
+                </>
+              ) : (
+                <button className="btn btn-primary" disabled={loading} onClick={chooseLocal}>เลือกโฟลเดอร์ในเครื่องฉัน</button>
+              )
+            ) : (
+              <span className="self-center text-xs text-muted">อ่านโฟลเดอร์ในเครื่องได้เฉพาะ Chrome / Edge</span>
+            )}
             {activityResult && activityResult.projectId === id && <span className="self-center text-xs text-muted" title="ระบบอ่านโฟลเดอร์ใหม่เองเมื่อกลับมาที่หน้านี้และทุก 1 นาที">ตรวจล่าสุด {clock(activityResult.at)}</span>}
             <button className="btn" disabled={!project.repoPath || from > to} onClick={() => setImportRange({ from, to })}>นำเข้ากิจกรรม</button>
             {(() => { const t = activity?.find(d => d.date === today()); return t && t.files.length > 0 ? <button className="btn btn-primary" onClick={() => setDayNotes({ date: t.date, files: t.files, commits: t.commits ?? [] })}>วันนี้ทำอะไรบ้าง ({t.files.length} ไฟล์)</button> : null; })()}

@@ -10,12 +10,12 @@ import { useState, useTransition, type ReactNode } from "react";
 import { deleteItem, setItemStatus } from "@/app/actions";
 import { CycleDialog } from "@/components/CycleDialog";
 import { ItemDialog } from "@/components/ItemDialog";
-import { TopicDialog } from "@/components/TopicDialog";
+import { TopicPopup } from "@/components/TopicDetail";
 import { isOpenTopic } from "@/components/items";
 import { Empty, PageHead, toastError, uniq } from "@/components/ui";
 import { currentCycle, cycleState, isClosed, progress, subtreeEnd } from "@/lib/cycle";
 import { fmtShort, today } from "@/lib/dates";
-import { ITEM_STATUS, splitTags, type Cycle, type CycleItem, type Note, type NoteKind, type NotePhase, type TemplateItem, type Topic } from "@/lib/types";
+import { ITEM_STATUS, splitTags, type Cycle, type CycleItem, type CycleKind, type Note, type NoteKind, type NotePhase, type TemplateItem, type Topic } from "@/lib/types";
 import { NoteDialog } from "@/components/NoteDialog";
 import { CycleReminders, KnowledgeBoard, NoteDetail, RemindersBoard } from "@/components/NotesBoard";
 
@@ -30,7 +30,9 @@ type Dialog =
   | null;
 type Tab = "cycle" | "remind" | "know";
 
-export function CyclesView({ cycles, topics, template, reviews, notes }: { reviews: CycleReview[]; cycles: Cycle[]; topics: Topic[]; template: TemplateItem[]; notes: Note[] }) {
+export function CyclesView({ cycles: allCycles, kinds, topics, template, reviews, notes }: { reviews: CycleReview[]; cycles: Cycle[]; kinds: CycleKind[]; topics: Topic[]; template: TemplateItem[]; notes: Note[] }) {
+  const [kindFilter, setKindFilter] = useState<number | null>(null);
+  const cycles = kindFilter == null ? allCycles : allCycles.filter((c) => c.kindId === kindFilter); // the cycle list; dialogs below get allCycles
   const [tab, setTab] = useState<Tab>("cycle");
   const router = useRouter();
   const [, start] = useTransition();
@@ -150,7 +152,7 @@ export function CyclesView({ cycles, topics, template, reviews, notes }: { revie
 
   return (
     <>
-      <PageHead title="งวดงาน M9" sub="Timeline และรายการตรวจของแต่ละเดือน แตกเป็นรายการย่อยได้ พร้อมสถานะ ผลที่ได้ และหัวข้อที่ต้องคุยกับฝ่ายอื่น">
+      <PageHead title="งวดงาน" sub="Timeline และรายการตรวจของแต่ละเดือน แตกเป็นรายการย่อยได้ พร้อมสถานะ ผลที่ได้ และหัวข้อที่ต้องคุยกับฝ่ายอื่น">
         <button className="btn btn-primary" onClick={() => setDlg({ kind: "cycle" })}>+ งวดใหม่</button>
       </PageHead>
       <div className="seg mb-4" role="tablist" aria-label="ส่วนของหน้างวดงาน">
@@ -160,6 +162,12 @@ export function CyclesView({ cycles, topics, template, reviews, notes }: { revie
       </div>
       {tab === "cycle" && (
       <>
+      {kinds.length > 1 && (
+        <div className="seg mb-3 flex-wrap" role="tablist" aria-label="ประเภทงวด">
+          <button type="button" role="tab" aria-selected={kindFilter == null} aria-pressed={kindFilter == null} onClick={() => setKindFilter(null)}>ทุกประเภท</button>
+          {kinds.map((k) => <button key={k.id} type="button" role="tab" aria-selected={kindFilter === k.id} aria-pressed={kindFilter === k.id} onClick={() => setKindFilter(k.id)}>{k.name}</button>)}
+        </div>
+      )}
       <div className="mb-4 flex items-center gap-3"><label className="lbl">เดือนข้อมูล</label><select className="input w-auto" value={cycles.some(x => x.id === selected) ? selected! : cycles[0]?.id ?? ""} onChange={e => setSelected(Number(e.target.value))}>{cycles.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></div>
       <div className="flex flex-col gap-4">
         {cycles.length ? (
@@ -180,6 +188,7 @@ export function CyclesView({ cycles, topics, template, reviews, notes }: { revie
                   <div>
                     <h2 className="flex flex-wrap items-center gap-2 text-lg font-bold">
                       {c.label}
+                      {kinds.length > 1 && <span className="chip">{kinds.find((k) => k.id === c.kindId)?.name}</span>}
                       {c.id === cur?.id && <span className="pill pill-info">ปัจจุบัน</span>}
                       {!c.startDate && <span className="pill pill-warn">ยังไม่กำหนดวัน</span>}
                     </h2>
@@ -234,7 +243,7 @@ export function CyclesView({ cycles, topics, template, reviews, notes }: { revie
       </>
       )}
       {tab === "remind" && (
-        <RemindersBoard notes={reminders} cycles={cycles} onOpen={(note) => setDlg({ kind: "noteView", note })} onNew={(phase) => setDlg({ kind: "note", noteKind: "remind", phase, cycleId: null })} />
+        <RemindersBoard notes={reminders} cycles={allCycles} onOpen={(note) => setDlg({ kind: "noteView", note })} onNew={(phase) => setDlg({ kind: "note", noteKind: "remind", phase, cycleId: null })} />
       )}
       {tab === "know" && (
         <KnowledgeBoard notes={knowledge} onOpen={(note) => setDlg({ kind: "noteView", note })} onNew={() => setDlg({ kind: "note", noteKind: "know" })} />
@@ -242,9 +251,9 @@ export function CyclesView({ cycles, topics, template, reviews, notes }: { revie
 
       {dlg?.kind === "review" && <ReviewDialog cycleId={dlg.cycleId} topic={dlg.topic} reviews={reviews} onClose={() => setDlg(null)} />}
       {dlg?.kind === "reportNotes" && <ReportNotesDialog cycleId={dlg.cycleId} title={dlg.title} reviews={reviews} onClose={() => setDlg(null)} />}
-      {dlg?.kind === "noteView" && <NoteDetail note={dlg.note} cycles={cycles} onEdit={() => setDlg({ kind: "note", note: dlg.note })} onClose={() => setDlg(null)} />}
-      {dlg?.kind === "note" && <NoteDialog note={dlg.note} defaultKind={dlg.noteKind} defaultCycleId={dlg.cycleId} cycles={cycles} tags={allTags} onClose={() => setDlg(null)} />}
-      {dlg?.kind === "cycle" && <CycleDialog cycle={dlg.cycle} templateCount={template.length} onClose={() => setDlg(null)} />}
+      {dlg?.kind === "noteView" && <NoteDetail note={dlg.note} cycles={allCycles} onEdit={() => setDlg({ kind: "note", note: dlg.note })} onClose={() => setDlg(null)} />}
+      {dlg?.kind === "note" && <NoteDialog note={dlg.note} defaultKind={dlg.noteKind} defaultCycleId={dlg.cycleId} cycles={allCycles} tags={allTags} onClose={() => setDlg(null)} />}
+      {dlg?.kind === "cycle" && <CycleDialog cycle={dlg.cycle} kinds={kinds} template={template} onClose={() => setDlg(null)} />}
       {dlg?.kind === "item" && (
         <ItemDialog
           cycleId={dlg.cycle.id} item={dlg.item} parent={dlg.parent} depts={depts} topics={linkedTopics(dlg.item)}
@@ -252,7 +261,7 @@ export function CyclesView({ cycles, topics, template, reviews, notes }: { revie
           onNewTopic={(dept) => setDlg({ kind: "topic", cycleId: dlg.cycle.id, itemId: dlg.item?.id, dept })} onClose={() => setDlg(null)}
         />
       )}
-      {dlg?.kind === "topic" && <TopicDialog topic={dlg.topic} cycles={cycles} depts={depts} defaultCycleId={dlg.cycleId} defaultItemId={dlg.itemId} defaultDept={dlg.dept} onClose={() => setDlg(null)} />}
+      {dlg?.kind === "topic" && <TopicPopup topic={dlg.topic} cycles={allCycles} depts={depts} defaultCycleId={dlg.cycleId} defaultItemId={dlg.itemId} defaultDept={dlg.dept} onClose={() => setDlg(null)} />}
     </>
   );
 }

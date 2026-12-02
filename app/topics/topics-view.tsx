@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { TopicDialog } from "@/components/TopicDialog";
+import { TopicPopup } from "@/components/TopicDetail";
 import { TopicCard, isDue, isOpenTopic } from "@/components/items";
 import { Empty, PageHead, uniq } from "@/components/ui";
 import { currentCycle } from "@/lib/cycle";
@@ -61,7 +61,7 @@ export function TopicsView({ topics, cycles, cycleFilter }: { topics: Topic[]; c
           {topics.length ? "ลองเลือกกลุ่มอื่นด้านบน" : "เช่น “ยอดงวด ต.ค. ไม่ตรงกับรายงานบัญชี” ถามฝ่ายบัญชี แล้วค่อยมาเติมคำตอบทีหลัง"}
         </Empty>
       )}
-      {dlg && <TopicDialog topic={dlg.topic} cycles={cycles} depts={depts} defaultCycleId={cf?.id ?? currentCycle(cycles)?.id} onClose={() => setDlg(null)} />}
+      {dlg && <TopicPopup topic={dlg.topic} cycles={cycles} depts={depts} defaultCycleId={cf?.id ?? currentCycle(cycles)?.id} onClose={() => setDlg(null)} />}
     </>
   );
 }

@@ -30,7 +30,9 @@ export async function GET(req: Request, ctx: Ctx) {
       "Content-Length": String(data.length),
       "Content-Disposition": `${download ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(a.filename)}`,
       "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "private, max-age=31536000, immutable",
+      // Ids are per user (each has their own database), so /api/attachments/5 is a different picture when viewing
+      // someone else: never reuse a cached copy without asking again.
+      "Cache-Control": "private, no-cache",
     },
   });
 }

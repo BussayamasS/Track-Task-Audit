@@ -126,8 +126,15 @@ export interface CycleItem {
   sort: number;
 }
 
+/** A kind of cycle (M9, M81 ...): each has its own step template. */
+export interface CycleKind {
+  id: number;
+  name: string;
+}
+
 export interface Cycle {
   id: number;
+  kindId: number;
   month: string; // YYYY-MM of the data audited; the cycle is named after it and worked the month after
   label: string;
   preDate: string;
@@ -139,6 +146,7 @@ export interface Cycle {
 
 export interface TemplateItem {
   id: number;
+  kindId: number;
   title: string;
   offset: number | null; // days from the cycle start; null = no date of its own
   level: number;

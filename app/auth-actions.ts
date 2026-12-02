@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import {
   SESSION_COOKIE, SESSION_DAYS, VIEW_COOKIE, adoptLegacyData, checkNewPassword, createSession, createUser, destroySession, destroySessionsOf,
-  clearAvatar, getUser, hasUsers, removeUser, updateProfile, resolve, setPassword, throttleCheck, throttleClear, throttleFail, verifyLogin, verifyPasswordOf,
+  clearAvatar, createTeam, deleteTeam, getUser, setTeamMembers, updateTeam, hasUsers, removeUser, updateProfile, resolve, setPassword, throttleCheck, throttleClear, throttleFail, verifyLogin, verifyPasswordOf,
 } from "@/lib/auth";
 
 const refresh = () => revalidatePath("/", "layout");
@@ -119,5 +119,27 @@ export async function saveProfile(input: { name: string; bio: string; emoji: str
 export async function removeAvatar() {
   const me = await who();
   clearAvatar(me.id);
+  refresh();
+}
+
+export async function addTeam(name: string, emoji: string, memberIds: number[]) {
+  await adminOnly();
+  const id = createTeam(String(name ?? ""), String(emoji ?? ""));
+  if (memberIds?.length) setTeamMembers(id, memberIds.map(Number));
+  refresh();
+}
+export async function editTeam(id: number, name: string, emoji: string) {
+  await adminOnly();
+  updateTeam(Number(id), String(name ?? ""), String(emoji ?? ""));
+  refresh();
+}
+export async function removeTeam(id: number) {
+  await adminOnly();
+  deleteTeam(Number(id));
+  refresh();
+}
+export async function saveTeamMembers(id: number, memberIds: number[]) {
+  await adminOnly();
+  setTeamMembers(Number(id), (memberIds ?? []).map(Number));
   refresh();
 }

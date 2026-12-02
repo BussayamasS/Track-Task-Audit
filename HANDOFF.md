@@ -284,3 +284,31 @@ legacy/track-task.html  เวอร์ชันแรกบน claude.ai (เ�
 - `users` (data/auth.db) gained `bio`, `emoji`, `avatar_ver`, `avatar_mime` (added on open if missing). The photo is stored as `data/users/<id>/avatar.bin`; `/api/avatar/<id>` serves it to any signed-in user (POST/DELETE only touch the caller's own). The browser crops to a centred 256px square JPEG before upload (server limit 1 MB, PNG/JPEG/WebP sniffed).
 - No photo → `components/Avatar.tsx` shows the chosen cute emoji (`lib/avatar.ts`, 12 choices) on a pastel circle picked by id, or the name's first letter.
 - Edit on `/team#profile` (name, short status text, emoji, photo). Shown in the sidebar chip, team cards and the "viewing" banner.
+
+## Project folder on the visitor's own computer (when the server is a VM)
+
+- Server-side folder/git reading (`repoPath`) stays admin-only and reads the *server's* disk. For everyone else the Projects page offers "เลือกโฟลเดอร์ในเครื่องฉัน" / "อัปเดตจากโฟลเดอร์ในเครื่อง" (only for projects with no `repoPath`; Chrome/Edge only, `showDirectoryPicker`).
+- `lib/local-folder.ts` (browser): keeps the chosen folder handle in IndexedDB (`tt-folders`, key `userId:projectId`; the browser re-asks permission once per browser session), walks it (skips node_modules/.git/.next/dot-dirs/logs, max 30000 files), keeps files whose last-saved local day is in the range, and reads CHANGELOG / HANDOFF-type notes files (<= 600 KB).
+- `analyzeUpload` (app/actions.ts) takes `{path, day, time}[]` + the notes text and returns the same `DayActivity` view as the server scan via `uploadActivity` in `lib/folder.ts` (areas, suggestion, dated CHANGELOG/HANDOFF headings with status guesses). `documentedChanges` now takes a `Reader` instead of a directory. Days are computed in the browser's timezone.
+- Limits: no git commits and no line-level diffs (the browser has no previous version), no background polling; the "นำเข้ากิจกรรม" dialog is still server-folder only, the day's entries are saved through the existing "บันทึกวันนี้" button.
+
+## Topic detail view
+
+Clicking an existing topic (Today, Topics, Cycles) now opens `components/TopicDetail.tsx` (read-only, same look as `WorkDetail`: coloured header by status, tiles for dept / contact / dates / follow-up (red when due) / cycle + step, question, answer, progress notes, images). "แก้ไข" switches to `TopicDialog`. `TopicPopup` is the wrapper the three pages use; a new topic still opens the form directly.
+
+## Teams
+
+- `data/auth.db` has `teams (id, name unique, emoji)` and `team_members (team_id, user_id)` (created on open; cascade on delete). A person can be in several teams. Only admins create / rename / delete teams and set members (`addTeam`, `editTeam`, `removeTeam`, `saveTeamMembers` in `app/auth-actions.ts`; `listTeams` etc. in `lib/auth.ts`).
+- Teams are for grouping only: `/team` shows a filter bar (ทุกคน / each team / ยังไม่มีทีม), team chips on each person's card, and an admin "จัดการทีม" panel (tap a name to add / remove). Viewing rights are unchanged (everyone signed in can view everyone, read-only).
+
+## Kinds of cycle (M9, M81 ...) - migration v14
+
+- The app is no longer fixed to M9. Each person's database has `cycle_kinds (id, name, sort)`; `cycles.kind_id` and `template_items.kind_id` (default 1). Migration v14 creates kind 1 = "M9" and puts everything that existed under it; a fresh database gets the same M9 kind + template.
+- Each kind has its own step template (`listTemplate()` returns all kinds' rows with `kindId`; `addTemplateItems` uses the cycle's kind). Settings -> template editor has kind tabs, "+ ประเภทงวดใหม่" (optionally copies the current kind's steps), rename, delete (refused while cycles of that kind exist or when it is the last kind). Actions: `addKind`, `renameKind`, `deleteKind`, `saveTemplate(kindId, items)`, `saveCycle({kindId})`.
+- Cycle dialog: kind picker (when more than one kind); with several kinds the auto name becomes "<kind> <month>" (e.g. "M81 พฤศจิกายน 2569"). Cycles page: kind filter tabs + kind chip on each cycle; Today shows one "current cycle" card per kind. Nav/page titles say "งวดงาน".
+- The M9-only extras (report notes tab, rounds of checks) are still keyed by item titles (`REPORT_GROUP`, `REVIEW_TOPICS`), so they only appear for lines with those exact titles; other kinds are plain checklists.
+
+## งวดงานนับเป็นงานในภาพรวม
+- หน้า บันทึกงาน > ภาพรวม (กราฟรายสัปดาห์ + สัดส่วน 30 วัน) นับงานในหน้างวดงานเป็นหมวด "งวดงาน" (สีฟ้า) ด้วย
+- กฎการนับอยู่ที่ `lib/cycle-work.ts` (`cycleWorkDays`): รายการที่เพิ่ม/เปลี่ยนสถานะ/ลงวันที่, รอบตรวจ, โน้ต
+- กราฟสัดส่วน 30 วันนับเป็น "จำนวนรายการ" เสมอ ไม่ใช้นาที เพราะส่วนใหญ่ไม่ได้ระบุเวลาที่ใช้

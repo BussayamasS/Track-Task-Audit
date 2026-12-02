@@ -1,17 +1,17 @@
 "use client";
 
-import { Camera, Eye, KeyRound, ShieldCheck, Trash2, UserPlus } from "lucide-react";
+import { Camera, Eye, KeyRound, Pencil, Plus, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
-import { addUser, changePassword, deleteUser, removeAvatar, resetPassword, saveProfile, stopViewing, viewUser } from "@/app/auth-actions";
+import { addTeam, addUser, changePassword, deleteUser, editTeam, removeAvatar, removeTeam, saveTeamMembers, resetPassword, saveProfile, stopViewing, viewUser } from "@/app/auth-actions";
 import { Avatar } from "@/components/Avatar";
 import { AVATAR_EMOJI } from "@/lib/avatar";
 import { PageHead, toast, toastError } from "@/components/ui";
-import type { User } from "@/lib/auth";
+import type { Team, User } from "@/lib/auth";
 
-type Person = User & { today: number; openTopics: number; cycle: string };
+type Person = User & { today: number; openTopics: number; cycle: string; teamIds: number[] };
 
-export function TeamView({ me, viewingId, people }: { me: User; viewingId: number | null; people: Person[] }) {
+export function TeamView({ me, viewingId, people, teams }: { me: User; viewingId: number | null; people: Person[]; teams: Team[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const run = (fn: () => Promise<unknown>, ok?: string, after?: () => void) =>
@@ -48,6 +48,10 @@ export function TeamView({ me, viewingId, people }: { me: User; viewingId: numbe
       toastError(e);
     }
   }
+  const [filter, setFilter] = useState<number | "none" | null>(null); // which team's people are shown
+  const [nt, setNt] = useState({ name: "", emoji: "" });
+  const shown = people.filter((p) => filter == null || (filter === "none" ? p.teamIds.length === 0 : p.teamIds.includes(filter)));
+  const toggleMember = (t: Team, uid: number) => run(() => saveTeamMembers(t.id, t.memberIds.includes(uid) ? t.memberIds.filter((x) => x !== uid) : [...t.memberIds, uid]));
   const [oldPw, setOldPw] = useState("");
   const [newPw, setNewPw] = useState("");
   const [nu, setNu] = useState({ username: "", name: "", password: "", isAdmin: false });
@@ -94,8 +98,21 @@ export function TeamView({ me, viewingId, people }: { me: User; viewingId: numbe
         </div>
       </section>
 
+      {(teams.length > 0 || me.isAdmin) && (
+        <div className="seg mb-3 flex-wrap" role="tablist" aria-label="กรองตามทีม">
+          <button type="button" role="tab" aria-pressed={filter == null} aria-selected={filter == null} onClick={() => setFilter(null)}>ทุกคน<span className="ml-1.5 font-mono text-xs opacity-70">{people.length}</span></button>
+          {teams.map((t) => (
+            <button key={t.id} type="button" role="tab" aria-pressed={filter === t.id} aria-selected={filter === t.id} onClick={() => setFilter(t.id)}>{t.emoji} {t.name}<span className="ml-1.5 font-mono text-xs opacity-70">{t.memberIds.length}</span></button>
+          ))}
+          {teams.length > 0 && people.some((p) => p.teamIds.length === 0) && (
+            <button type="button" role="tab" aria-pressed={filter === "none"} aria-selected={filter === "none"} onClick={() => setFilter("none")}>ยังไม่มีทีม</button>
+          )}
+        </div>
+      )}
+
       <section className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {people.map((p) => {
+        {shown.length === 0 && <p className="panel text-sm text-muted sm:col-span-2 xl:col-span-3">ยังไม่มีใครในกลุ่มนี้</p>}
+        {shown.map((p) => {
           const mine = p.id === me.id;
           const watching = p.id === viewingId;
           return (
@@ -110,6 +127,11 @@ export function TeamView({ me, viewingId, people }: { me: User; viewingId: numbe
                   </div>
                   <p className="font-mono text-xs text-muted">@{p.username}</p>
                   {p.bio && <p className="mt-1 break-words text-sm text-muted">{p.bio}</p>}
+                  {p.teamIds.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {p.teamIds.map((id) => teams.find((t) => t.id === id)).filter((t): t is Team => !!t).map((t) => <span key={t.id} className="chip">{t.emoji} {t.name}</span>)}
+                    </div>
+                  )}
                 </div>
               </div>
               <dl className="grid grid-cols-2 gap-2 text-sm">
@@ -160,6 +182,48 @@ export function TeamView({ me, viewingId, people }: { me: User; viewingId: numbe
           );
         })}
       </section>
+
+      {me.isAdmin && (
+        <section id="teams" className="panel mb-6">
+          <h3 className="mb-1 flex items-center gap-2 text-lg font-bold"><Users size={18} />จัดการทีม</h3>
+          <p className="mb-4 text-sm text-muted">สร้างทีม แล้วกดชื่อคนเพื่อเพิ่มหรือเอาออกจากทีม คนหนึ่งอยู่ได้หลายทีม (ทีมใช้จัดกลุ่มเท่านั้น ทุกคนยังดูงานของกันได้เหมือนเดิม)</p>
+          <div className="flex flex-col gap-4">
+            {teams.map((t) => (
+              <div key={t.id} className="rounded-2xl border border-line px-4 py-3">
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <b className="min-w-0 break-words">{t.emoji} {t.name}</b>
+                  <span className="font-mono text-xs text-muted">{t.memberIds.length} คน</span>
+                  <span className="ml-auto flex gap-1">
+                    <button type="button" className="btn btn-ghost btn-sm" disabled={pending} onClick={() => {
+                      const name = window.prompt("ชื่อทีม", t.name);
+                      if (name == null) return;
+                      const emoji = window.prompt("อีโมจิประจำทีม (เว้นว่างได้)", t.emoji) ?? t.emoji;
+                      run(() => editTeam(t.id, name, emoji), "แก้ชื่อทีมแล้ว");
+                    }}><Pencil size={14} />แก้ชื่อ</button>
+                    <button type="button" className="btn btn-ghost btn-sm" aria-label={"ลบทีม " + t.name} disabled={pending} onClick={() => { if (window.confirm(`ลบทีม “${t.name}”? สมาชิกไม่ถูกลบ แค่ไม่อยู่ทีมนี้แล้ว`)) run(() => removeTeam(t.id), "ลบทีมแล้ว"); }}><Trash2 size={14} /></button>
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {people.map((p) => {
+                    const on = t.memberIds.includes(p.id);
+                    return (
+                      <button key={p.id} type="button" aria-pressed={on} disabled={pending} onClick={() => toggleMember(t, p.id)}
+                        className={"inline-flex items-center gap-1.5 rounded-full border py-1 pr-3 pl-1 text-sm transition " + (on ? "border-brand bg-accent-soft font-semibold text-ink" : "border-line text-muted hover:bg-surface-2")}>
+                        <Avatar user={p} size={22} />{p.name}{on && " ✓"}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+            <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); run(() => addTeam(nt.name, nt.emoji, []), "สร้างทีมแล้ว", () => setNt({ name: "", emoji: "" })); }}>
+              <label className="min-w-40 flex-1 text-sm font-medium text-ink">ชื่อทีมใหม่<input className="input mt-1" value={nt.name} maxLength={60} placeholder="เช่น ทีมตรวจสอบ" onChange={(e) => setNt({ ...nt, name: e.target.value })} required /></label>
+              <label className="w-24 text-sm font-medium text-ink">อีโมจิ<input className="input mt-1" value={nt.emoji} maxLength={8} placeholder="🌿" onChange={(e) => setNt({ ...nt, emoji: e.target.value })} /></label>
+              <button type="submit" className="btn btn-primary" disabled={pending}><Plus size={15} />สร้างทีม</button>
+            </form>
+          </div>
+        </section>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section id="password" className="panel">

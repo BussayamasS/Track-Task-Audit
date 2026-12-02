@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { deleteProject, exportAll, findRepos, saveProject } from "@/app/actions";
 import { Empty, Field, FormFoot, Modal, PageHead, ProjTag, Row, toast, toastError } from "@/components/ui";
 import { today } from "@/lib/dates";
-import { PROJECT_COLORS, type Project, type TemplateItem, type WorkCategory } from "@/lib/types";
+import { PROJECT_COLORS, type CycleKind, type Project, type TemplateItem, type WorkCategory } from "@/lib/types";
 import { TemplateEditor } from "@/components/TemplateEditor";
 import { CategoryEditor } from "@/components/CategoryEditor";
 
@@ -81,7 +81,7 @@ function ProjectDialog({ project, onClose }: { project?: Project; onClose: () =>
   );
 }
 
-export function SettingsView({ projects, template, counts, dbPath, categories, catCounts }: { projects: Project[]; template: TemplateItem[]; counts: Record<number, number>; dbPath: string; categories: WorkCategory[]; catCounts: Record<number, number> }) {
+export function SettingsView({ projects, template, kinds, counts, dbPath, categories, catCounts }: { projects: Project[]; template: TemplateItem[]; kinds: CycleKind[]; counts: Record<number, number>; dbPath: string; categories: WorkCategory[]; catCounts: Record<number, number> }) {
   const [dlg, setDlg] = useState<{ project?: Project } | null>(null);
   const download = async () => {
     try {
@@ -127,7 +127,7 @@ export function SettingsView({ projects, template, counts, dbPath, categories, c
         </section>
         <section className="panel">
           <header className="mb-1"><h2 className="text-lg font-bold">แม่แบบขั้นตอนงวด</h2></header>
-          <TemplateEditor key={template.map((t) => t.id).join(",")} template={template} />
+          <TemplateEditor key={kinds.map((k) => k.id + k.name).join(",") + "|" + template.map((t) => t.id).join(",")} template={template} kinds={kinds} />
         </section>
         <section className="panel">
           <header className="mb-2"><h2 className="text-lg font-bold">สำรองข้อมูล</h2></header>

@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import { current, enter, requireAdmin } from "@/lib/auth";
 import { db, getProject, listCycleReviews, listCycles, listLogs, listProjects, listTemplate, listTopics, listWorkCategories, purgeAttachments, tx } from "@/lib/db";
 import { listCommits, scanRepos } from "@/lib/git";
-import { folderActivity, type DayActivity } from "@/lib/folder";
+import { folderActivity, uploadActivity, type DayActivity } from "@/lib/folder";
 import { fileDiff } from "@/lib/gitchanges";
 import { addDays, isDate, today } from "@/lib/dates";
 import { ITEM_STATUS, LOG_STATUS, LOG_TYPES, TOPIC_STATUS, type Commit, type ItemStatus, type LogStatus, type LogType, type TopicStatus } from "@/lib/types";
@@ -179,7 +179,11 @@ export async function fetchFolderActivity(projectId: number, from: string, to: s
   const p = getProject(projectId);
   if (!p) throw new Error("ไม่พบโปรเจกต์");
   if (!p.repoPath) throw new Error(`ยังไม่ได้ตั้งโฟลเดอร์ของ “${p.name}” ไปตั้งได้ที่หน้าตั้งค่า`);
-  const days = await folderActivity(p.repoPath, date(from) || today(), date(to) || today(), p.id);
+  return withLogged(projectId, await folderActivity(p.repoPath, date(from) || today(), date(to) || today(), p.id));
+}
+
+/** Marks which days / notes already have entries saved for the project. */
+function withLogged(projectId: number, days: DayActivity[]): (DayActivity & { logged: number })[] {
   const cnt = db.prepare("SELECT COUNT(*) AS n FROM logs WHERE project_id = ? AND date = ? AND detail LIKE 'ไฟล์ที่แก้:%'");
   const saved = new Map(listLogs().filter(l => l.projectId === projectId && l.ref.startsWith("changelog:")).map(l => [l.ref, l]));
   return days.map(d => ({
@@ -190,6 +194,24 @@ export async function fetchFolderActivity(projectId: number, from: string, to: s
       return { ...n, logged: !!log, saved: log ? { title: log.title, area: log.area, type: log.type, status: log.status } : undefined };
     }),
   }));
+}
+
+/**
+ * The same view for a folder on the visitor's own computer: their browser reads the folder and sends file names, the day each
+ * was last saved, and the text of the notes files. Nothing on the server's disk is read, so any signed-in person can use it.
+ */
+export async function analyzeUpload(
+  projectId: number, from: string, to: string,
+  files: { path: string; day: string; time: number }[], docs: Record<string, string>,
+): Promise<(DayActivity & { logged: number })[]> {
+  enter(await cookies(), true);
+  if (!getProject(projectId)) throw new Error("ไม่พบโปรเจกต์");
+  const clean = (Array.isArray(files) ? files : []).slice(0, 30000).flatMap((f) =>
+    typeof f?.path === "string" && isDate(String(f.day)) && Number.isFinite(Number(f.time)) ? [{ path: f.path.slice(0, 400), day: String(f.day), time: Number(f.time) }] : [],
+  );
+  const texts: Record<string, string> = {};
+  for (const name of ["CHANGELOG.md", "PROJECT-HANDOFF.md", "HANDOFF.md", "HANDOFF_UPDATE.md", "CLAUDE.md"]) if (typeof docs?.[name] === "string") texts[name] = docs[name].slice(0, 600 * 1024);
+  return withLogged(projectId, uploadActivity(clean, texts, date(from) || today(), date(to) || today()));
 }
 
 /** The changed lines of one file of a project, for the "ดูที่แก้" button. */
@@ -394,6 +416,7 @@ export interface CycleInput {
   endDate: string;
   note: string;
   fromTemplate?: boolean; // new cycle only: start with the template's checklist
+  kindId?: number; // which kind of cycle (M9, M81 ...); a new cycle takes that kind's template
 }
 
 /** Append the template's lines the cycle does not have yet (matched by level + title). Lines come without dates: the user sets a date only when it is certain. */
@@ -401,7 +424,8 @@ function addTemplateItems(cycleId: number) {
   const have = new Set((db.prepare("SELECT level, title FROM milestones WHERE cycle_id=?").all(cycleId) as { level: number; title: string }[]).map((r) => r.level + "|" + r.title));
   let sort = (db.prepare("SELECT COALESCE(MAX(sort), -1) AS n FROM milestones WHERE cycle_id=?").get(cycleId) as { n: number }).n + 1;
   const ins = db.prepare("INSERT INTO milestones (cycle_id, level, title, date, status, dept, note, link, tpl_offset, sort) VALUES (?,?,?,?,?,?,?,?,?,?)");
-  for (const t of listTemplate()) {
+  const kind = Number((db.prepare("SELECT kind_id FROM cycles WHERE id=?").get(cycleId) as { kind_id: number } | undefined)?.kind_id ?? 1);
+  for (const t of listTemplate().filter((x) => x.kindId === kind)) {
     if (have.has(t.level + "|" + t.title)) continue;
     ins.run(cycleId, t.level, t.title, "", "todo", t.dept, t.note, t.link, null, sort++);
   }
@@ -412,11 +436,16 @@ export async function saveCycle(input: CycleInput) {
   const month = /^\d{4}-\d{2}$/.test(input.month) ? input.month : today().slice(0, 7);
   const startDate = date(input.startDate);
   const vals = [month, str(input.label, 120) || "งวดงาน", date(input.preDate), startDate, date(input.endDate), str(input.note)] as const;
+  const kindOk = !!input.kindId && !!db.prepare("SELECT 1 FROM cycle_kinds WHERE id=?").get(Number(input.kindId));
+  const kindId = kindOk ? Number(input.kindId) : (db.prepare("SELECT id FROM cycle_kinds ORDER BY sort, id LIMIT 1").get() as { id: number }).id;
   let id = input.id;
   tx(() => {
-    if (id) db.prepare("UPDATE cycles SET month=?, label=?, pre_date=?, start_date=?, end_date=?, note=? WHERE id=?").run(...vals, id);
+    if (id) {
+      db.prepare("UPDATE cycles SET month=?, label=?, pre_date=?, start_date=?, end_date=?, note=? WHERE id=?").run(...vals, id);
+      if (kindOk) db.prepare("UPDATE cycles SET kind_id=? WHERE id=?").run(kindId, id);
+    }
     else {
-      id = Number(db.prepare("INSERT INTO cycles (month, label, pre_date, start_date, end_date, note) VALUES (?,?,?,?,?,?)").run(...vals).lastInsertRowid);
+      id = Number(db.prepare("INSERT INTO cycles (month, label, pre_date, start_date, end_date, note, kind_id) VALUES (?,?,?,?,?,?,?)").run(...vals, kindId).lastInsertRowid);
       if (input.fromTemplate) addTemplateItems(id);
     }
   });
@@ -548,11 +577,12 @@ export async function deleteProject(id: number) {
   refresh();
 }
 
-export async function saveTemplate(items: { title: string; offset: number | null; level: number; dept: string; note: string; link: string }[]) {
+export async function saveTemplate(kindId: number, items: { title: string; offset: number | null; level: number; dept: string; note: string; link: string }[]) {
   enter(await cookies(), true);
   tx(() => {
-    db.exec("DELETE FROM template_items");
-    const ins = db.prepare("INSERT INTO template_items (title, offset, dated, level, dept, note, link, sort) VALUES (?,?,?,?,?,?,?,?)");
+    if (!db.prepare("SELECT 1 FROM cycle_kinds WHERE id=?").get(Number(kindId))) throw new Error("ไม่พบประเภทงวด");
+    db.prepare("DELETE FROM template_items WHERE kind_id=?").run(Number(kindId));
+    const ins = db.prepare("INSERT INTO template_items (title, offset, dated, level, dept, note, link, sort, kind_id) VALUES (?,?,?,?,?,?,?,?,?)");
     let prev = -1;
     items
       .filter((i) => str(i.title))
@@ -560,7 +590,7 @@ export async function saveTemplate(items: { title: string; offset: number | null
         const level = Math.max(0, Math.min(Math.round(Number(i.level) || 0), prev + 1, 3)); // a line can only sit one level below the one above
         prev = level;
         const dated = i.offset != null && Number.isFinite(Number(i.offset));
-        ins.run(str(i.title, 200), dated ? Math.round(Number(i.offset)) : 0, dated ? 1 : 0, level, str(i.dept, 120), str(i.note), str(i.link, 500), n);
+        ins.run(str(i.title, 200), dated ? Math.round(Number(i.offset)) : 0, dated ? 1 : 0, level, str(i.dept, 120), str(i.note), str(i.link, 500), n, Number(kindId));
       });
   });
   refresh();
@@ -596,5 +626,43 @@ export async function saveCycleReview(input: Omit<import("@/lib/types").CycleRev
 export async function deleteCycleReview(id: number) {
   enter(await cookies(), true);
   db.prepare("DELETE FROM cycle_reviews WHERE id=?").run(id);
+  refresh();
+}
+
+/* ---------- kinds of cycle (M9, M81 ...) ---------- */
+/** Make a new kind; `copyFrom` starts it with a copy of that kind's template, otherwise it starts empty. */
+export async function addKind(name: string, copyFrom: number | null): Promise<number> {
+  enter(await cookies(), true);
+  const n = str(name, 40);
+  if (!n) throw new Error("ต้องใส่ชื่อประเภทงวด");
+  if (db.prepare("SELECT 1 FROM cycle_kinds WHERE name = ? COLLATE NOCASE").get(n)) throw new Error("มีประเภทงวดชื่อนี้แล้ว");
+  let id = 0;
+  tx(() => {
+    const sort = (db.prepare("SELECT COALESCE(MAX(sort), -1) + 1 AS n FROM cycle_kinds").get() as { n: number }).n;
+    id = Number(db.prepare("INSERT INTO cycle_kinds (name, sort) VALUES (?, ?)").run(n, sort).lastInsertRowid);
+    if (copyFrom != null) {
+      db.prepare("INSERT INTO template_items (title, offset, dated, level, dept, note, link, sort, kind_id) SELECT title, offset, dated, level, dept, note, link, sort, ? FROM template_items WHERE kind_id = ?").run(id, Number(copyFrom));
+    }
+  });
+  refresh();
+  return id;
+}
+export async function renameKind(id: number, name: string) {
+  enter(await cookies(), true);
+  const n = str(name, 40);
+  if (!n) throw new Error("ต้องใส่ชื่อประเภทงวด");
+  if (db.prepare("SELECT 1 FROM cycle_kinds WHERE name = ? COLLATE NOCASE AND id <> ?").get(n, Number(id))) throw new Error("มีประเภทงวดชื่อนี้แล้ว");
+  db.prepare("UPDATE cycle_kinds SET name=? WHERE id=?").run(n, Number(id));
+  refresh();
+}
+export async function deleteKind(id: number) {
+  enter(await cookies(), true);
+  if ((db.prepare("SELECT COUNT(*) AS n FROM cycle_kinds").get() as { n: number }).n <= 1) throw new Error("ต้องเหลืออย่างน้อย 1 ประเภทงวด");
+  const used = (db.prepare("SELECT COUNT(*) AS n FROM cycles WHERE kind_id=?").get(Number(id)) as { n: number }).n;
+  if (used) throw new Error(`ยังมี ${used} งวดที่เป็นประเภทนี้ ลบงวดเหล่านั้นหรือย้ายไปประเภทอื่นก่อน`);
+  tx(() => {
+    db.prepare("DELETE FROM template_items WHERE kind_id=?").run(Number(id));
+    db.prepare("DELETE FROM cycle_kinds WHERE id=?").run(Number(id));
+  });
   refresh();
 }

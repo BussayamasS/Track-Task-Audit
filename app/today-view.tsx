@@ -6,14 +6,14 @@ import { CycleDialog } from "@/components/CycleDialog";
 import { WorkDetail } from "@/components/WorkDetail";
 import { Subtasks, subtaskStats } from "@/components/Subtasks";
 import { WorkDialog } from "@/components/WorkDialog";
-import { TopicDialog } from "@/components/TopicDialog";
+import { TopicPopup } from "@/components/TopicDetail";
 import { CycleStrip, LogRow, TopicCard, fmtMinutes, isDue, isOpenTopic } from "@/components/items";
 import { AlertTriangle, ClipboardCheck, MessagesSquare } from "lucide-react";
 import { Empty, PageHead, Pill, uniq } from "@/components/ui";
 import { currentCycle } from "@/lib/cycle";
 import { fmtLong, today, ymd } from "@/lib/dates";
 import { ITEM_STATUS } from "@/lib/types";
-import type { Cycle, CycleReview, Log, Note, Project, TemplateItem, Topic, WorkCategory } from "@/lib/types";
+import type { Cycle, CycleKind, CycleReview, Log, Note, Project, TemplateItem, Topic, WorkCategory } from "@/lib/types";
 
 type Dialog = { kind: "log"; log?: Log } | { kind: "view"; log: Log } | { kind: "topic"; topic?: Topic } | { kind: "cycle" } | null;
 const TONES = { brand: "bg-accent-soft text-accent", amber: "bg-amber-soft text-amber", info: "bg-info-soft text-info" } as const;
@@ -30,10 +30,12 @@ function Stat({ icon, tone, value, label }: { icon: React.ReactNode; tone: keyof
 }
 type Activity = { projectId: number; name: string; files: number };
 
-export function TodayView({ projects, logs, topics, cycles, template, activity, categories, reviews, notes }: { projects: Project[]; logs: Log[]; topics: Topic[]; cycles: Cycle[]; template: TemplateItem[]; activity: Activity[]; categories: WorkCategory[]; reviews: CycleReview[]; notes: Note[] }) {
+export function TodayView({ projects, logs, topics, cycles, template, activity, categories, reviews, notes, kinds }: { projects: Project[]; logs: Log[]; topics: Topic[]; cycles: Cycle[]; template: TemplateItem[]; activity: Activity[]; categories: WorkCategory[]; reviews: CycleReview[]; notes: Note[]; kinds: CycleKind[] }) {
   const [dlg, setDlg] = useState<Dialog>(null);
   const t = today();
   const cur = currentCycle(cycles);
+  // one "current cycle" card per kind of cycle (M9, M81 ...) that has one running
+  const curs = kinds.map((k) => currentCycle(cycles.filter((c) => c.kindId === k.id))).filter((c): c is Cycle => !!c);
   const todays = logs.filter((l) => l.date === t);
   const todayMinutes = todays.reduce((n, l) => n + (l.minutes ?? 0), 0);
   const kidsOf = (id: number) => logs.filter((x) => x.parentId === id);
@@ -89,7 +91,7 @@ export function TodayView({ projects, logs, topics, cycles, template, activity, 
         <Stat icon={<MessagesSquare size={20} />} tone="info" value={topics.filter(isDue).length} label={`ถึงกำหนดตาม (ค้างทั้งหมด ${topics.filter(isOpenTopic).length})`} />
       </div>
 
-      <CycleStrip cycle={cur} onNew={() => setDlg({ kind: "cycle" })} />
+      {curs.length ? curs.map((c) => <CycleStrip key={c.id} cycle={c} onNew={() => setDlg({ kind: "cycle" })} />) : <CycleStrip cycle={null} onNew={() => setDlg({ kind: "cycle" })} />}
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-4">
@@ -148,8 +150,8 @@ export function TodayView({ projects, logs, topics, cycles, template, activity, 
 
       {dlg?.kind === "view" && <WorkDetail log={dlg.log} categories={categories} cycles={cycles} kids={kidsOf(dlg.log.id)} parent={dlg.log.parentId ? byId.get(dlg.log.parentId) : undefined} onOpenLog={(log) => setDlg({ kind: "view", log })} onEdit={() => setDlg({ kind: "log", log: dlg.log })} onClose={close} />}
       {dlg?.kind === "log" && <WorkDialog log={dlg.log} categories={categories} cycles={cycles} parents={logs.filter((x) => x.parentId == null && x.id !== dlg.log?.id)} hasKids={!!dlg.log && kidsOf(dlg.log.id).length > 0} onClose={close} />}
-      {dlg?.kind === "topic" && <TopicDialog topic={dlg.topic} cycles={cycles} depts={uniq(topics.map((x) => x.dept))} defaultCycleId={cur?.id} onClose={close} />}
-      {dlg?.kind === "cycle" && <CycleDialog templateCount={template.length} onClose={close} />}
+      {dlg?.kind === "topic" && <TopicPopup topic={dlg.topic} cycles={cycles} depts={uniq(topics.map((x) => x.dept))} defaultCycleId={cur?.id} onClose={close} />}
+      {dlg?.kind === "cycle" && <CycleDialog kinds={kinds} template={template} onClose={close} />}
     </>
   );
 }

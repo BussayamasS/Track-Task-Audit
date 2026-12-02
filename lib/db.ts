@@ -5,7 +5,7 @@ import { CHECK_ITEMS, CHECK_PARENT, CHECK_RENAMES, OLD_CHECK_ITEMS, OLD_CHECK_PA
 import { REVIEW_TOPICS } from "./types";
 import { addDays } from "./dates";
 import { current, dbHandles, userDbFile, userDir } from "./auth";
-import type { Attachment, AttachmentOwner, Cycle, CycleItem, Log, Note, Project, TemplateItem, Topic, TopicUpdate, WorkCategory } from "./types";
+import type { Attachment, AttachmentOwner, Cycle, CycleKind, CycleItem, Log, Note, Project, TemplateItem, Topic, TopicUpdate, WorkCategory } from "./types";
 
 
 const REVIEW_SCHEMA = `CREATE TABLE IF NOT EXISTS cycle_reviews (
@@ -277,6 +277,16 @@ function migrate(db: DatabaseSync) {
   }
   if (v < 12) db.exec("ALTER TABLE milestones ADD COLUMN updated_at INTEGER; PRAGMA user_version = 12;");
   if (v < 13) db.exec("ALTER TABLE milestones ADD COLUMN created_at INTEGER; PRAGMA user_version = 13;");
+  if (v < 14) {
+    // v14: cycles come in kinds (M9, M81 ...), each with its own step template. Everything that exists so far is kind 1, "M9".
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS cycle_kinds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0);
+      INSERT INTO cycle_kinds (id, name, sort) VALUES (1, 'M9', 0);
+      ALTER TABLE template_items ADD COLUMN kind_id INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE cycles ADD COLUMN kind_id INTEGER NOT NULL DEFAULT 1;
+      PRAGMA user_version = 14;
+    `);
+  }
 }
 
 function migrateV1(db: DatabaseSync) {
@@ -491,7 +501,7 @@ export function listCycles(): Cycle[] {
   const itemCounts = attachCounts("item");
   const items = (db.prepare("SELECT * FROM milestones ORDER BY sort, id").all() as Row[]).map((r) => ({ ...toItem(r), attachCount: itemCounts.get(Number(r.id)) ?? 0 }));
   return (db.prepare("SELECT * FROM cycles ORDER BY month DESC, start_date DESC").all() as Row[]).map((r) => ({
-    id: Number(r.id), month: s(r.month), label: s(r.label), preDate: s(r.pre_date),
+    id: Number(r.id), kindId: Number(r.kind_id ?? 1), month: s(r.month), label: s(r.label), preDate: s(r.pre_date),
     startDate: s(r.start_date), endDate: s(r.end_date), note: s(r.note),
     items: items.filter((m) => m.cycleId === Number(r.id)),
   }));
@@ -507,9 +517,12 @@ export function listTopics(): Topic[] {
     updates: ups.filter((u) => u.topicId === Number(r.id)),
   }));
 }
+export function listCycleKinds(): CycleKind[] {
+  return (db.prepare("SELECT id, name FROM cycle_kinds ORDER BY sort, id").all() as Row[]).map((r) => ({ id: Number(r.id), name: s(r.name) }));
+}
 export function listTemplate(): TemplateItem[] {
   return (db.prepare("SELECT * FROM template_items ORDER BY sort, id").all() as Row[]).map((r) => ({
-    id: Number(r.id), title: s(r.title), offset: Number(r.dated) === 1 ? Number(r.offset) : null, level: Number(r.level),
+    id: Number(r.id), kindId: Number(r.kind_id ?? 1), title: s(r.title), offset: Number(r.dated) === 1 ? Number(r.offset) : null, level: Number(r.level),
     dept: s(r.dept), note: s(r.note), link: s(r.link), sort: Number(r.sort),
   }));
 }

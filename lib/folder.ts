@@ -142,15 +142,20 @@ function inferProgress(title: string, body: string[]): { suggestedStatus: LogSta
 // e.g. "## Visual redesign — theme D (2026-09-29)". Those headings are read as dated notes.
 const NOTE_FILES = ["PROJECT-HANDOFF.md", "HANDOFF.md", "HANDOFF_UPDATE.md", "CLAUDE.md"];
 
-function datedHeadingNotes(dir: string, from: string, to: string): Map<string, DocumentedChange[]> {
+type Reader = (name: string) => string | null;
+const fsReader = (dir: string): Reader => (name) => {
+  try {
+    return fs.readFileSync(path.join(dir, name), "utf8");
+  } catch {
+    return null;
+  }
+};
+
+function datedHeadingNotes(read: Reader, from: string, to: string): Map<string, DocumentedChange[]> {
   const out = new Map<string, DocumentedChange[]>();
   for (const name of NOTE_FILES) {
-    let text: string;
-    try {
-      text = fs.readFileSync(path.join(dir, name), "utf8");
-    } catch {
-      continue;
-    }
+    const text = read(name);
+    if (text == null) continue;
     const lines = text.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
       const h = /^(#{2,3})\s+(.+)$/.exec(lines[i]);
@@ -182,14 +187,10 @@ function datedHeadingNotes(dir: string, from: string, to: string): Map<string, D
 }
 
 /** Dated headings from the project's own development notes. */
-function documentedChanges(dir: string, from: string, to: string): Map<string, DocumentedChange[]> {
+function documentedChanges(read: Reader, from: string, to: string): Map<string, DocumentedChange[]> {
   const changes = new Map<string, DocumentedChange[]>();
-  let content: string;
-  try {
-    content = fs.readFileSync(path.join(dir, "CHANGELOG.md"), "utf8");
-  } catch {
-    return datedHeadingNotes(dir, from, to);
-  }
+  const content = read("CHANGELOG.md");
+  if (content == null) return datedHeadingNotes(read, from, to);
   const lines = content.split(/\r?\n/);
   let date = "";
   for (let i = 0; i < lines.length; i++) {
@@ -297,7 +298,7 @@ async function gitActivity(dir: string, from: string, to: string, delta: FileDel
     put(ymd(st.mtime), { path: rel, time: st.mtimeMs, status: "T", added: null, deleted: null });
   }
 
-  const notes = documentedChanges(dir, from, to);
+  const notes = documentedChanges(fsReader(dir), from, to);
   for (const date of notes.keys()) if (!days.has(date)) days.set(date, new Map());
 
   return [...days.entries()]
@@ -345,7 +346,7 @@ export async function folderActivity(dir: string, from: string, to: string, proj
     list.push({ path: rel.replace(/\\/g, "/"), time: st.mtimeMs });
     days.set(d, list);
   }
-  const notes = documentedChanges(dir, from, to);
+  const notes = documentedChanges(fsReader(dir), from, to);
   for (const date of notes.keys()) if (!days.has(date)) days.set(date, []);
   return [...days.entries()]
     .sort((a, b) => b[0].localeCompare(a[0]))
@@ -363,5 +364,26 @@ export async function folderActivity(dir: string, from: string, to: string, proj
         suggestion: summarize(areas),
         notes: notes.get(date) ?? [],
       };
+    });
+}
+
+/** The same per-day view, built from what the visitor's browser read from a folder on their own computer (no git there). */
+export function uploadActivity(files: { path: string; day: string; time: number }[], docs: Record<string, string>, from: string, to: string): DayActivity[] {
+  const days = new Map<string, FileChange[]>();
+  for (const f of files) {
+    if (SKIP_FILE.test(f.path) || f.day < from || f.day > to) continue;
+    const list = days.get(f.day) ?? [];
+    list.push({ path: f.path, time: f.time });
+    days.set(f.day, list);
+  }
+  const notes = documentedChanges((name) => docs[name] ?? null, from, to);
+  for (const date of notes.keys()) if (!days.has(date)) days.set(date, []);
+  return [...days.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([date, fl]) => {
+      const counts = new Map<string, number>();
+      fl.forEach((f) => counts.set(plainArea(f.path), (counts.get(plainArea(f.path)) ?? 0) + 1));
+      const areas = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([area, n]) => ({ area, n }));
+      return { date, files: fl.sort((a, b) => b.time - a.time), areas, suggestion: summarize(areas), notes: notes.get(date) ?? [] };
     });
 }

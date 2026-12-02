@@ -63,6 +63,19 @@ function authDb(): DatabaseSync {
   if (!cols.includes("bio")) a.exec("ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''");
   if (!cols.includes("emoji")) a.exec("ALTER TABLE users ADD COLUMN emoji TEXT NOT NULL DEFAULT ''");
   if (!cols.includes("avatar_ver")) a.exec("ALTER TABLE users ADD COLUMN avatar_ver INTEGER NOT NULL DEFAULT 0; ALTER TABLE users ADD COLUMN avatar_mime TEXT NOT NULL DEFAULT ''");
+  a.exec(`
+    CREATE TABLE IF NOT EXISTS teams (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      emoji TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS team_members (
+      team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      PRIMARY KEY (team_id, user_id)
+    );
+  `);
   return (g.__ttAuth = a);
 }
 
@@ -71,6 +84,42 @@ const toUser = (r: Row): User => ({ id: Number(r.id), username: String(r.usernam
 
 const hashPw = (pw: string, salt: string) => crypto.scryptSync(pw, salt, 64).toString("hex");
 const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
+
+/* ---------- teams (set up by an admin; a person can be in several; viewing rights do not depend on them) ---------- */
+export interface Team {
+  id: number;
+  name: string;
+  emoji: string;
+  memberIds: number[];
+}
+export function listTeams(): Team[] {
+  const a = authDb();
+  const members = a.prepare("SELECT team_id, user_id FROM team_members ORDER BY user_id").all() as { team_id: number; user_id: number }[];
+  return (a.prepare("SELECT id, name, emoji FROM teams ORDER BY name").all() as { id: number; name: string; emoji: string }[]).map((t) => ({
+    id: Number(t.id), name: String(t.name), emoji: String(t.emoji), memberIds: members.filter((m) => m.team_id === t.id).map((m) => Number(m.user_id)),
+  }));
+}
+export function createTeam(name: string, emoji: string): number {
+  const n = name.trim().slice(0, 60);
+  if (!n) throw new Error("ต้องใส่ชื่อทีม");
+  if (authDb().prepare("SELECT 1 FROM teams WHERE name=?").get(n)) throw new Error("มีทีมชื่อนี้แล้ว");
+  return Number(authDb().prepare("INSERT INTO teams (name, emoji, created_at) VALUES (?,?,?)").run(n, emoji.trim().slice(0, 8), Date.now()).lastInsertRowid);
+}
+export function updateTeam(id: number, name: string, emoji: string) {
+  const n = name.trim().slice(0, 60);
+  if (!n) throw new Error("ต้องใส่ชื่อทีม");
+  if (authDb().prepare("SELECT 1 FROM teams WHERE name=? AND id<>?").get(n, id)) throw new Error("มีทีมชื่อนี้แล้ว");
+  authDb().prepare("UPDATE teams SET name=?, emoji=? WHERE id=?").run(n, emoji.trim().slice(0, 8), id);
+}
+export const deleteTeam = (id: number) => void authDb().prepare("DELETE FROM teams WHERE id=?").run(id);
+export function setTeamMembers(teamId: number, userIds: number[]) {
+  const a = authDb();
+  if (!a.prepare("SELECT 1 FROM teams WHERE id=?").get(teamId)) throw new Error("ไม่พบทีม");
+  const valid = new Set(listUsers().map((u) => u.id));
+  a.prepare("DELETE FROM team_members WHERE team_id=?").run(teamId);
+  const ins = a.prepare("INSERT OR IGNORE INTO team_members (team_id, user_id) VALUES (?,?)");
+  for (const u of new Set(userIds.map(Number))) if (valid.has(u)) ins.run(teamId, u);
+}
 
 export const hasUsers = () => (authDb().prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n > 0;
 export const listUsers = (): User[] => (authDb().prepare("SELECT * FROM users ORDER BY id").all() as Row[]).map(toUser);

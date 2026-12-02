@@ -8,18 +8,20 @@ import { ReportDialog } from "@/components/ReportDialog";
 import { LogRow, fmtMinutes } from "@/components/items";
 import { Empty, PageHead, uniq } from "@/components/ui";
 import { addDays, fmtDay, today } from "@/lib/dates";
-import type { Cycle, Log, Project, Topic, WorkCategory } from "@/lib/types";
+import { cycleWorkDays } from "@/lib/cycle-work";
+import type { Cycle, CycleReview, Log, Note, Project, Topic, WorkCategory } from "@/lib/types";
 
 const RANGES: [string, string][] = [["7", "7 วัน"], ["30", "30 วัน"], ["90", "3 เดือน"], ["all", "ทั้งหมด"]];
 type Dialog = { kind: "log"; log?: Log } | { kind: "view"; log: Log } | { kind: "report" } | null;
 
-export function LogView({ projects, logs, topics, categories, cycles }: { projects: Project[]; logs: Log[]; topics: Topic[]; categories: WorkCategory[]; cycles: Cycle[] }) {
+export function LogView({ projects, logs, topics, categories, cycles, reviews, notes }: { projects: Project[]; logs: Log[]; topics: Topic[]; categories: WorkCategory[]; cycles: Cycle[]; reviews: CycleReview[]; notes: Note[] }) {
   const [dlg, setDlg] = useState<Dialog>(null);
   const [q, setQ] = useState("");
   const [pid, setPid] = useState("all");
   const [range, setRange] = useState("30");
   const [charts, setCharts] = useState(true);
   const t = today();
+  const cycleDays = useMemo(() => cycleWorkDays(cycles, reviews, notes), [cycles, reviews, notes]); // cycle work counts as work in the overview
   const byId = new Map(logs.map((l) => [l.id, l]));
   const kidsOf = (id: number) => logs.filter((x) => x.parentId === id);
 
@@ -43,7 +45,7 @@ export function LogView({ projects, logs, topics, categories, cycles }: { projec
         <button className="btn btn-primary" onClick={() => setDlg({ kind: "log" })}>+ บันทึกงาน</button>
       </PageHead>
 
-      {logs.length > 0 && (
+      {(logs.length > 0 || cycleDays.length > 0) && (
         <section className="panel mb-5">
           <header className="flex items-center justify-between gap-2">
             <h2 className="text-lg font-bold">ภาพรวม</h2>
@@ -53,11 +55,11 @@ export function LogView({ projects, logs, topics, categories, cycles }: { projec
             <div className="mt-3 grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
               <div className="min-w-0">
                 <div className="lbl mb-2">จำนวนงานต่อสัปดาห์ แยกตามหมวด (12 สัปดาห์)</div>
-                <CategoryWeeklyChart logs={logs} categories={categories} />
+                <CategoryWeeklyChart logs={logs} categories={categories} cycleDays={cycleDays} />
               </div>
               <div className="min-w-0">
-                <div className="lbl mb-2">เวลา / จำนวนงานตามหมวด (30 วัน)</div>
-                <CategoryShare logs={logs} categories={categories} />
+                <div className="lbl mb-2">จำนวนงานตามหมวด (30 วัน)</div>
+                <CategoryShare logs={logs} categories={categories} cycleDays={cycleDays} />
               </div>
             </div>
           )}

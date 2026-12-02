@@ -3,20 +3,24 @@
 import { ArrowDown, ArrowUp, ChevronDown, IndentDecrease, IndentIncrease, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { saveTemplate } from "@/app/actions";
-import type { TemplateItem } from "@/lib/types";
+import { addKind, deleteKind, renameKind, saveTemplate } from "@/app/actions";
+import type { CycleKind, TemplateItem } from "@/lib/types";
 import { toast, toastError } from "./ui";
 
 type Row = { key: string; title: string; offset: string; level: number; dept: string; note: string; link: string; open: boolean };
 const newKey = () => Math.random().toString(36).slice(2, 9);
 
 /** Edits the checklist every new cycle starts with: order, nesting (indent), days from the cycle start, and detail text. */
-export function TemplateEditor({ template }: { template: TemplateItem[] }) {
+let lastKind: number | null = null; // keeps the chosen kind when the editor reloads after a save
+
+export function TemplateEditor({ template, kinds }: { template: TemplateItem[]; kinds: CycleKind[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [rows, setRows] = useState<Row[]>(
-    template.map((t) => ({ key: String(t.id), title: t.title, offset: t.offset == null ? "" : String(t.offset), level: t.level, dept: t.dept, note: t.note, link: t.link, open: false })),
-  );
+  const toRows = (kind: number): Row[] =>
+    template.filter((t) => t.kindId === kind).map((t) => ({ key: String(t.id), title: t.title, offset: t.offset == null ? "" : String(t.offset), level: t.level, dept: t.dept, note: t.note, link: t.link, open: false }));
+  const [kindId, setKindId] = useState(kinds.some((k) => k.id === lastKind) ? lastKind! : kinds[0]?.id ?? 1);
+  const kind = kinds.find((k) => k.id === kindId);
+  const [rows, setRows] = useState<Row[]>(() => toRows(kindId));
   const [dirty, setDirty] = useState(false);
   const change = (next: Row[]) => {
     setRows(next);
@@ -38,10 +42,35 @@ export function TemplateEditor({ template }: { template: TemplateItem[] }) {
     patch(rows[i].key, { level });
   };
 
+  const pickKind = (id: number) => {
+    if (id === kindId) return;
+    if (dirty && !window.confirm("มีการแก้ที่ยังไม่บันทึก ทิ้งการแก้แล้วสลับประเภท?")) return;
+    lastKind = id;
+    setKindId(id);
+    setRows(toRows(id));
+    setDirty(false);
+  };
+  const kindAction = (fn: () => Promise<unknown>, ok: string) =>
+    start(async () => {
+      try {
+        await fn();
+        toast(ok);
+        router.refresh();
+      } catch (e) {
+        toastError(e);
+      }
+    });
+  const newKind = () => {
+    const name = window.prompt("ชื่อประเภทงวดใหม่ (เช่น M81)");
+    if (!name?.trim()) return;
+    const copy = window.confirm(`เริ่มจากคัดลอกขั้นตอนของ “${kind?.name}” ไหม?\nตกลง = คัดลอกมาแก้ต่อ · ยกเลิก = เริ่มจากว่างเปล่า`);
+    kindAction(async () => { lastKind = await addKind(name, copy ? kindId : null); }, "สร้างประเภทงวดแล้ว");
+  };
+
   const save = () =>
     start(async () => {
       try {
-        await saveTemplate(rows.map((r) => ({ title: r.title, offset: r.offset.trim() === "" ? null : Number(r.offset), level: r.level, dept: r.dept, note: r.note, link: r.link })));
+        await saveTemplate(kindId, rows.map((r) => ({ title: r.title, offset: r.offset.trim() === "" ? null : Number(r.offset), level: r.level, dept: r.dept, note: r.note, link: r.link })));
         toast("บันทึกแม่แบบแล้ว");
         setDirty(false);
         router.refresh();
@@ -52,8 +81,20 @@ export function TemplateEditor({ template }: { template: TemplateItem[] }) {
 
   return (
     <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="seg flex-wrap" role="tablist" aria-label="ประเภทงวด">
+          {kinds.map((k) => (
+            <button key={k.id} type="button" role="tab" aria-selected={k.id === kindId} aria-pressed={k.id === kindId} onClick={() => pickKind(k.id)}>{k.name}</button>
+          ))}
+        </div>
+        <button type="button" className="btn btn-sm" disabled={pending} onClick={newKind}>+ ประเภทงวดใหม่</button>
+        <span className="ml-auto flex gap-1">
+          <button type="button" className="btn btn-ghost btn-sm" disabled={pending} onClick={() => { const n = window.prompt("ชื่อประเภทงวด", kind?.name ?? ""); if (n?.trim()) kindAction(() => renameKind(kindId, n), "เปลี่ยนชื่อแล้ว"); }}>เปลี่ยนชื่อ</button>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={pending || kinds.length <= 1} onClick={() => { if (window.confirm(`ลบประเภทงวด “${kind?.name}” พร้อมแม่แบบของมัน?`)) kindAction(async () => { lastKind = null; await deleteKind(kindId); }, "ลบประเภทงวดแล้ว"); }}>ลบประเภทนี้</button>
+        </span>
+      </div>
       <p className="text-sm text-muted">
-        รายการที่ถูกเติมให้ทุกงวดใหม่ เลื่อนลำดับด้วยลูกศร ย่อหน้าเพื่อให้เป็นรายการย่อยของรายการบน รายการจากแม่แบบไม่มีวันที่ ใส่วันเองในงวดเมื่อแน่ใจแล้ว
+        รายการที่ถูกเติมให้งวดใหม่ของประเภท “{kind?.name}” เลื่อนลำดับด้วยลูกศร ย่อหน้าเพื่อให้เป็นรายการย่อยของรายการบน รายการจากแม่แบบไม่มีวันที่ ใส่วันเองในงวดเมื่อแน่ใจแล้ว
         การแก้แม่แบบไม่กระทบงวดที่สร้างไปแล้ว
       </p>
       <div className="flex max-h-[60vh] flex-col gap-1 overflow-y-auto pr-1">
