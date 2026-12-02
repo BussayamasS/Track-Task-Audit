@@ -1,0 +1,12 @@
+node_modules/
+.next/
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+next-env.d.ts
+*.tsbuildinfo
+data/attachments/
+
+# personal data: databases, accounts, uploaded images, backups
+data/
+.claude/settings.local.json

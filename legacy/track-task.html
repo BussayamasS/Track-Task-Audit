@@ -1,0 +1,599 @@
+<title>Track Task</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@500;600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: left rail of five views + one working column; cycle strip is the page's signature element */
+:root{
+  --bg:#f3f5f8; --surface:#ffffff; --sunk:#eaeef4; --ink:#16202c; --muted:#5a6678; --line:#dce2ea;
+  --accent:#2446a6; --accent-ink:#ffffff; --accent-soft:#e5ebfa;
+  --amber:#a35f00; --amber-soft:#fbefd9; --ok:#1d7548; --ok-soft:#dff2e7; --bad:#b0261d; --bad-soft:#fbe4e1;
+  --f-display:"Bai Jamjuree","IBM Plex Sans Thai",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans Thai",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  --r:10px; --shadow:0 1px 2px rgba(20,30,50,.06),0 4px 14px rgba(20,30,50,.06);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0e1218; --surface:#161c25; --sunk:#1c2330; --ink:#e6ebf2; --muted:#9aa6b7; --line:#2a3240;
+  --accent:#8ea8ff; --accent-ink:#0e1218; --accent-soft:#1d2844;
+  --amber:#f2b55c; --amber-soft:#3a2b12; --ok:#62d29b; --ok-soft:#13301f; --bad:#ff8a7f; --bad-soft:#3d1a17;
+  --shadow:0 1px 2px rgba(0,0,0,.3); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0e1218; --surface:#161c25; --sunk:#1c2330; --ink:#e6ebf2; --muted:#9aa6b7; --line:#2a3240;
+  --accent:#8ea8ff; --accent-ink:#0e1218; --accent-soft:#1d2844;
+  --amber:#f2b55c; --amber-soft:#3a2b12; --ok:#62d29b; --ok-soft:#13301f; --bad:#ff8a7f; --bad-soft:#3d1a17;
+  --shadow:0 1px 2px rgba(0,0,0,.3); color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.6}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0;line-height:1.25}
+h1{font-size:1.65rem;font-weight:700} h2{font-size:1.15rem;font-weight:600} h3{font-size:1rem;font-weight:600}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.small{font-size:.85rem}
+
+.app{display:grid;grid-template-columns:210px minmax(0,1fr);min-height:100vh}
+.rail{border-right:1px solid var(--line);padding:20px 12px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+.brand{font-family:var(--f-display);font-weight:700;font-size:1.1rem;padding:4px 10px 16px;display:flex;align-items:center;gap:8px}
+.brand i{width:10px;height:10px;border-radius:3px;background:var(--accent);display:inline-block}
+.nav a{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;color:var(--ink);text-decoration:none;font-weight:500}
+.nav a:hover{background:var(--sunk)}
+.nav a[aria-current="page"]{background:var(--accent-soft);color:var(--accent)}
+.nav .count{font-family:var(--f-mono);font-size:.75rem;background:var(--bad-soft);color:var(--bad);border-radius:99px;padding:0 7px}
+.rail-foot{margin-top:auto;font-size:.8rem;color:var(--muted);padding:8px 10px}
+
+main{padding-block:28px 64px;padding-left:max(28px,env(safe-area-inset-left,0px));padding-right:max(28px,env(safe-area-inset-right,0px));max-width:1180px;width:100%}
+.head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:22px}
+.head p{margin:4px 0 0;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px;align-items:start}
+.stack{display:flex;flex-direction:column;gap:12px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px;min-width:0}
+.panel>header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
+
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 13px;cursor:pointer;font-weight:500;font-size:.9rem;white-space:nowrap}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+.btn.ghost:hover{background:var(--sunk);color:var(--ink)}
+.btn.danger{color:var(--bad);border-color:var(--bad-soft)}
+.btn.sm{padding:4px 9px;font-size:.82rem}
+
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:.76rem;font-weight:600;padding:1px 9px;border-radius:99px;white-space:nowrap;background:var(--sunk);color:var(--muted)}
+.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}
+.pill.warn{background:var(--amber-soft);color:var(--amber)}
+.pill.bad{background:var(--bad-soft);color:var(--bad)}
+.pill.info{background:var(--accent-soft);color:var(--accent)}
+.chip{display:inline-block;font-size:.76rem;padding:1px 8px;border-radius:6px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.proj{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;font-weight:600;white-space:nowrap}
+.proj i{width:8px;height:8px;border-radius:2px;display:inline-block}
+.ref{font-family:var(--f-mono);font-size:.75rem;background:var(--sunk);padding:0 6px;border-radius:4px;color:var(--muted);word-break:break-all}
+
+/* cycle strip */
+.cycle{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px 18px 8px;margin-bottom:20px}
+.cycle-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-start}
+.dcount{font-family:var(--f-display);font-weight:700;font-size:2rem;line-height:1;color:var(--accent)}
+.dcount.warn{color:var(--amber)}
+.strip-wrap{overflow-x:auto;margin-top:14px;padding-bottom:10px}
+.strip{display:flex;min-width:max-content;position:relative;padding-top:6px}
+.strip::before{content:"";position:absolute;left:12px;right:12px;top:15px;height:2px;background:var(--line)}
+.ms{position:relative;width:150px;padding:0 10px;display:flex;flex-direction:column;gap:2px}
+.ms .dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--line);background:var(--surface);position:relative;z-index:1;display:grid;place-items:center;cursor:pointer;padding:0}
+.ms.done .dot{background:var(--ok);border-color:var(--ok)}
+.ms.done .dot::after{content:"";width:6px;height:10px;border:solid var(--surface);border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
+.ms.late .dot{border-color:var(--bad)}
+.ms.next .dot{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.ms .d{font-family:var(--f-mono);font-size:.75rem;color:var(--muted);margin-top:6px}
+.ms.late .d{color:var(--bad)}
+.ms .t{font-size:.86rem;font-weight:500;line-height:1.35}
+.ms.today-mark .d::after{content:" • วันนี้";color:var(--accent)}
+
+/* lists */
+.entry{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:11px 12px;border-radius:8px;border:1px solid transparent;cursor:pointer}
+.entry:hover{background:var(--sunk)}
+.entry .meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.entry .title{font-weight:500}
+.entry .detail{color:var(--muted);font-size:.88rem;white-space:pre-wrap;grid-column:1/-1}
+.day{margin-top:14px}
+.day:first-child{margin-top:0}
+.day-h{display:flex;align-items:baseline;gap:10px;padding:6px 12px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.day-h b{font-family:var(--f-display);font-weight:600}
+.empty{border:1.5px dashed var(--line);border-radius:var(--r);padding:22px;text-align:center;color:var(--muted)}
+.empty b{display:block;color:var(--ink);font-family:var(--f-display);font-weight:600;margin-bottom:4px}
+
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.toolbar .grow{flex:1 1 200px;min-width:0}
+.input,select.input,textarea.input{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 10px}
+textarea.input{resize:vertical;min-height:70px}
+.seg{display:inline-flex;flex-wrap:wrap;gap:4px;background:var(--sunk);border-radius:9px;padding:3px}
+.seg button{border:0;background:transparent;border-radius:7px;padding:4px 10px;cursor:pointer;font-size:.85rem;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:var(--shadow);font-weight:600}
+
+.topic{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;cursor:pointer;display:flex;flex-direction:column;gap:6px;min-width:0}
+.topic:hover{border-color:var(--muted)}
+.topic .row{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.topic .q{font-weight:600}
+.topic .ans{font-size:.88rem;background:var(--ok-soft);color:var(--ink);border-radius:6px;padding:6px 10px;white-space:pre-wrap}
+.topic .ans b{color:var(--ok)}
+.topics{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.late-txt{color:var(--bad);font-weight:600}
+
+.cyc{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;min-width:0}
+.cyc-h{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:flex-start}
+.dates{display:flex;flex-wrap:wrap;gap:6px 18px;margin:8px 0 6px}
+.dates span{font-size:.82rem;color:var(--muted)}
+.dates b{font-family:var(--f-mono);font-weight:500;color:var(--ink);margin-left:4px}
+.bar{height:6px;background:var(--sunk);border-radius:99px;overflow:hidden;margin:6px 0 10px}
+.bar i{display:block;height:100%;background:var(--ok)}
+.chk{display:flex;gap:10px;align-items:flex-start;padding:5px 0;border-top:1px dashed var(--line)}
+.chk input{margin-top:5px}
+.chk .d{font-family:var(--f-mono);font-size:.78rem;color:var(--muted);min-width:74px}
+.chk.done .t{text-decoration:line-through;color:var(--muted)}
+.chk.late .d{color:var(--bad)}
+
+/* modal */
+.modal{position:fixed;inset:0;background:rgba(10,15,25,.45);display:flex;align-items:flex-start;justify-content:center;padding:max(24px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) 24px max(12px,env(safe-area-inset-left,0px));z-index:50;overflow-y:auto}
+.sheet{background:var(--surface);border-radius:14px;width:100%;max-width:640px;box-shadow:0 20px 60px rgba(0,0,0,.25);border:1px solid var(--line)}
+.sheet>header{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line)}
+.sheet form{padding:18px 20px;display:flex;flex-direction:column;gap:12px}
+.f{display:flex;flex-direction:column;gap:4px;min-width:0}
+.f label,.lbl{font-size:.8rem;font-weight:600;color:var(--muted);letter-spacing:.02em}
+.frow{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.foot{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:14px;margin-top:4px}
+.foot .r{display:flex;gap:8px;margin-left:auto}
+.msrow{display:grid;grid-template-columns:auto minmax(0,1fr) 150px auto;gap:8px;align-items:center}
+.thread{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto}
+.thread div{font-size:.86rem;background:var(--sunk);border-radius:6px;padding:6px 10px;white-space:pre-wrap}
+.thread .mono{color:var(--muted);font-size:.75rem;margin-right:6px}
+.report{font-family:var(--f-mono);font-size:.82rem;min-height:280px;white-space:pre}
+
+.banner{background:var(--amber-soft);color:var(--amber);border-radius:8px;padding:10px 14px;margin-bottom:16px;font-size:.9rem}
+.toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:8px;font-size:.9rem;z-index:60;box-shadow:var(--shadow)}
+.toast.err{background:var(--bad);color:#fff}
+.confirm{background:var(--bad-soft);color:var(--bad);border-radius:8px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+
+@media (max-width:860px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  .rail{position:static;height:auto;flex-direction:row;align-items:center;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));gap:2px}
+  .brand{padding:0 10px 0 0}
+  .nav{display:flex;gap:2px}
+  .nav a{white-space:nowrap}
+  .rail-foot{display:none}
+  main{padding-block:20px 56px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  .grid2{grid-template-columns:minmax(0,1fr)}
+  .topics{grid-template-columns:minmax(0,1fr)}
+  .msrow{grid-template-columns:auto minmax(0,1fr) auto;}
+  .msrow input[type=date]{grid-column:2/3}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+
+<div class="app">
+  <aside class="rail">
+    <div class="brand"><i></i>Track Task</div>
+    <nav class="nav" id="nav"></nav>
+    <div class="rail-foot">กด <span class="mono">N</span> เพื่อบันทึกงานเร็ว</div>
+  </aside>
+  <main id="main"><div class="empty"><b>กำลังโหลดข้อมูล…</b>รอสักครู่</div></main>
+</div>
+<div id="modal" class="modal" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <header><h2 id="mTitle"></h2><button class="btn ghost sm" data-act="closeModal" aria-label="ปิด">✕</button></header>
+    <form id="mForm" autocomplete="off"></form>
+  </div>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script>
+(function(){
+"use strict";
+/* ---------- constants ---------- */
+const TYPES={feature:"ฟีเจอร์ใหม่",fix:"แก้บั๊ก",improve:"ปรับปรุง",ui:"หน้าจอ/UI",data:"ข้อมูล/DB",deploy:"Deploy/ตั้งค่า",review:"ตรวจสอบงาน",other:"อื่นๆ"};
+const LSTAT={done:["เสร็จ","ok"],wip:["กำลังทำ","info"],blocked:["ติดปัญหา","bad"]};
+const TSTAT={open:["ยังไม่ได้ถาม","warn"],waiting:["รอคำตอบ","info"],answered:["ได้คำตอบแล้ว","ok"],closed:["ปิดแล้ว",""]};
+const COLORS=["#2446a6","#c2410c","#0f766e","#7c3aed","#be185d","#4d7c0f"];
+const VIEWS=[["today","วันนี้"],["log","บันทึกงาน"],["topics","หัวข้อที่คุย"],["cycles","งวดงาน"],["setup","ตั้งค่า"]];
+const COLS=["projects","logs","topics","cycles"];
+
+const S={projects:[],logs:[],topics:[],cycles:[],tpl:null,loaded:new Set(),db:null,dl:null,err:null,slow:false,
+  ui:{route:"today",lp:"all",lq:"",lr:"30",ts:"active",tq:"",td:""}};
+
+/* ---------- utils ---------- */
+const $=s=>document.querySelector(s);
+const esc=v=>String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad=n=>String(n).padStart(2,"0");
+const ymd=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const parse=s=>{const p=String(s).split("-").map(Number);return new Date(p[0],(p[1]||1)-1,p[2]||1)};
+const today=()=>ymd(new Date());
+const addDays=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return ymd(d)};
+const diff=(a,b)=>Math.round((parse(b)-parse(a))/864e5);
+const isDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||"");
+const fmt=(s,o)=>isDate(s)?parse(s).toLocaleDateString("th-TH",o||{day:"numeric",month:"short"}):"–";
+const fmtDay=s=>fmt(s,{weekday:"short",day:"numeric",month:"short",year:"2-digit"});
+const fmtLong=s=>fmt(s,{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+const monday=s=>{const d=parse(s);const k=(d.getDay()+6)%7;d.setDate(d.getDate()-k);return ymd(d)};
+const proj=id=>S.projects.find(p=>p.id===id);
+const projTag=id=>{const p=proj(id);return p?`<span class="proj"><i style="background:${esc(p.color||COLORS[0])}"></i>${esc(p.name)}</span>`:`<span class="proj muted">ไม่ระบุโปรเจกต์</span>`};
+const pill=(m,k)=>{const v=m[k]||["–",""];return `<span class="pill ${v[1]}">${esc(v[0])}</span>`};
+const newId=col=>S.db?S.db.collection(col).doc().id:("x"+Date.now().toString(36)+Math.random().toString(36).slice(2,7));
+const uniq=a=>[...new Set(a.filter(Boolean))].sort((x,y)=>x.localeCompare(y,"th"));
+
+function toast(msg,err){const t=$("#toast");t.textContent=msg;t.className="toast"+(err?" err":"");t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>t.hidden=true,err?5000:2200)}
+function errMsg(e){const c=e&&e.code;if(c==="quota_exceeded")return "พื้นที่เก็บข้อมูลเต็ม ลบรายการเก่าแล้วลองใหม่";if(c==="invalid_argument")return "บันทึกไม่ได้: บัญชีนี้ไม่มีสิทธิ์แก้ไข หรือข้อมูลไม่ถูกต้อง";return "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง"}
+async function put(col,id,data){if(!S.db){toast("ยังเชื่อมต่อที่เก็บข้อมูลไม่ได้",true);return false}
+  try{await S.db.collection(col).doc(id).set(data);return true}catch(e){toast(errMsg(e),true);return false}}
+async function del(col,id){try{await S.db.collection(col).doc(id).delete();return true}catch(e){toast(errMsg(e),true);return false}}
+
+/* ---------- cycles ---------- */
+function cycleWindow(c){const s=c.startDate;const ws=c.preDate||s;const we=c.endDate||(s?addDays(s,10):null);return [ws,we]}
+function currentCycle(){
+  const t=today();const cs=S.cycles.filter(c=>c.startDate).sort((a,b)=>a.startDate.localeCompare(b.startDate));
+  for(const c of cs){const [ws,we]=cycleWindow(c);if(ws<=t&&t<=we)return c}
+  const up=cs.find(c=>cycleWindow(c)[0]>t);if(up)return up;
+  return cs[cs.length-1]||null;
+}
+function cycleState(c){
+  const t=today();if(!c.startDate)return {big:"–",txt:"ยังไม่กำหนดวันเริ่มงวด",cls:""};
+  if(c.preDate&&t<c.preDate){const n=diff(t,c.preDate);return {big:"D-"+diff(t,c.startDate),txt:`อีก ${n} วันถึงวันส่งตรวจล่วงหน้า`,cls:""}}
+  if(t<c.startDate){const n=diff(t,c.startDate);return {big:"D-"+n,txt:`อีก ${n} วันเริ่มงวดจริง`,cls:n<=3?"warn":""}}
+  const end=c.endDate;if(!end||t<=end){return {big:"วันที่ "+(diff(c.startDate,t)+1),txt:end?`ของงวด · ปิดงวดอีก ${diff(t,end)} วัน`:"ของงวด",cls:"warn"}}
+  return {big:"ปิดแล้ว",txt:`ปิดงวดเมื่อ ${fmt(end)}`,cls:""};
+}
+const msSorted=c=>[...(c.milestones||[])].sort((a,b)=>(a.date||"9").localeCompare(b.date||"9"));
+
+/* ---------- nav / routing ---------- */
+function badge(){const t=today();return S.topics.filter(x=>(x.status==="open"||x.status==="waiting")&&x.followUp&&x.followUp<=t).length}
+function renderNav(){
+  const b=badge();
+  $("#nav").innerHTML=VIEWS.map(([k,l])=>`<a href="#${k}" ${S.ui.route===k?'aria-current="page"':""}>${l}${k==="topics"&&b?`<span class="count" title="ต้องตามวันนี้">${b}</span>`:""}</a>`).join("");
+}
+function route(){const h=location.hash.replace("#","");S.ui.route=VIEWS.some(v=>v[0]===h)?h:"today";render()}
+window.addEventListener("hashchange",route);
+
+function render(){
+  renderNav();
+  const a=document.activeElement;const fid=a&&a.id&&$("#main").contains(a)?a.id:null;const pos=fid&&a.selectionStart;
+  const v={today:vToday,log:vLog,topics:vTopics,cycles:vCycles,setup:vSetup}[S.ui.route];
+  let html="";
+  if(S.err)html+=`<div class="banner">${esc(S.err)}</div>`;
+  else if(S.slow&&S.loaded.size<COLS.length)html+=`<div class="banner">ยังเชื่อมต่อที่เก็บข้อมูลไม่ได้ ข้อมูลที่เห็นอาจยังไม่ครบหรือไม่เป็นปัจจุบัน</div>`;
+  $("#main").innerHTML=html+v();
+  if(fid){const el=document.getElementById(fid);if(el){el.focus();try{el.setSelectionRange(pos,pos)}catch(_){}}}
+}
+
+/* ---------- view: today ---------- */
+function cycleStrip(c,withHead){
+  if(!c)return `<div class="cycle"><div class="cycle-top"><div><h2>ยังไม่มีงวดงาน</h2><p class="muted small" style="margin:4px 0 0">สร้างงวดของเดือนนี้ ใส่วันเริ่มงวดจริง แล้วระบบจะเติม timeline ตามแม่แบบให้</p></div><button class="btn primary" data-act="newCycle">+ สร้างงวด</button></div><div style="height:10px"></div></div>`;
+  const st=cycleState(c);const t=today();const ms=msSorted(c);const nxt=ms.find(m=>!m.done);
+  const nodes=ms.map(m=>{const late=!m.done&&m.date&&m.date<t;const cls=["ms",m.done?"done":"",late?"late":"",m===nxt&&!late?"next":"",m.date===t?"today-mark":""].join(" ");
+    return `<div class="${cls}"><button class="dot" data-act="toggleMs" data-id="${esc(c.id)}" data-ms="${esc(m.id)}" aria-label="ทำเครื่องหมาย ${esc(m.title)}"></button><span class="d">${esc(fmt(m.date))}</span><span class="t">${esc(m.title)}</span></div>`}).join("");
+  return `<div class="cycle">
+    <div class="cycle-top">
+      <div><div class="muted small">${withHead?"งวดปัจจุบัน":"งวด"}</div><h2>${esc(c.label||"งวดงาน")}</h2>
+        <div class="muted small">ส่งตรวจล่วงหน้า <span class="mono">${esc(fmt(c.preDate))}</span> · เริ่มงวด <span class="mono">${esc(fmt(c.startDate))}</span> · ปิดงวด <span class="mono">${esc(fmt(c.endDate))}</span></div></div>
+      <div style="text-align:right"><div class="dcount ${st.cls}">${esc(st.big)}</div><div class="small muted">${esc(st.txt)}</div></div>
+    </div>
+    ${ms.length?`<div class="strip-wrap"><div class="strip">${nodes}</div></div>`:`<p class="muted small">ยังไม่มีขั้นตอนในงวดนี้ <a href="#cycles">เพิ่มขั้นตอน</a></p>`}
+  </div>`;
+}
+function logRow(l,showDate){
+  return `<div class="entry" data-act="editLog" data-id="${esc(l.id)}" role="button" tabindex="0">
+    <div class="meta">${projTag(l.projectId)}${l.area?`<span class="chip">${esc(l.area)}</span>`:""}<span class="chip">${esc(TYPES[l.type]||"อื่นๆ")}</span>${showDate?`<span class="mono small muted">${esc(fmt(l.date))}</span>`:""}</div>
+    <div>${pill(LSTAT,l.status)}</div>
+    <div class="title" style="grid-column:1/-1">${esc(l.title)} ${l.ref?`<span class="ref">${esc(l.ref)}</span>`:""}</div>
+    ${l.detail?`<div class="detail">${esc(l.detail)}</div>`:""}
+  </div>`;
+}
+function topicCard(x){
+  const t=today();const late=(x.status==="open"||x.status==="waiting")&&x.followUp&&x.followUp<=t;
+  const cyc=S.cycles.find(c=>c.id===x.cycleId);
+  return `<div class="topic" data-act="editTopic" data-id="${esc(x.id)}" role="button" tabindex="0">
+    <div class="row"><span class="q">${esc(x.title)}</span>${pill(TSTAT,x.status)}</div>
+    <div class="small muted">${esc(x.dept||"ไม่ระบุฝ่าย")}${x.contact?" · "+esc(x.contact):""}${cyc?" · "+esc(cyc.label):""}</div>
+    ${x.followUp&&x.status!=="answered"&&x.status!=="closed"?`<div class="small ${late?"late-txt":"muted"}">ตามต่อ ${esc(fmt(x.followUp))}${late?" (ถึงกำหนดแล้ว)":""}</div>`:""}
+    ${x.answer?`<div class="ans"><b>คำตอบ:</b> ${esc(x.answer.length>180?x.answer.slice(0,180)+"…":x.answer)}</div>`:""}
+  </div>`;
+}
+function vToday(){
+  const t=today();const c=currentCycle();
+  const todays=S.logs.filter(l=>l.date===t).sort(byCreated);
+  const open=S.logs.filter(l=>l.status!=="done"&&l.date!==t).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8);
+  const follow=S.topics.filter(x=>x.status==="open"||x.status==="waiting").sort((a,b)=>(a.followUp||"9").localeCompare(b.followUp||"9")).slice(0,8);
+  return `<div class="head"><div><h1>${esc(fmtLong(t))}</h1><p>วันนี้ทำอะไรไปบ้าง และมีอะไรต้องตามต่อ</p></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="newTopic">+ หัวข้อคุย</button><button class="btn primary" data-act="newLog">+ บันทึกงาน</button></div></div>
+    ${cycleStrip(c,true)}
+    <div class="grid2">
+      <div class="stack">
+        <section class="panel"><header><h2>งานที่ทำวันนี้ <span class="muted mono small">${todays.length}</span></h2><button class="btn sm" data-act="newLog">+ เพิ่ม</button></header>
+          ${todays.length?todays.map(l=>logRow(l)).join(""):`<div class="empty"><b>ยังไม่มีบันทึกวันนี้</b>กด “+ เพิ่ม” หรือกดปุ่ม N แล้วจดสั้นๆ ว่าแก้หน้าไหน ทำอะไร</div>`}
+        </section>
+        ${open.length?`<section class="panel"><header><h2>ยังไม่เสร็จ / ติดปัญหา</h2><a class="small" href="#log">ดูทั้งหมด</a></header>${open.map(l=>logRow(l,true)).join("")}</section>`:""}
+      </div>
+      <section class="panel"><header><h2>หัวข้อที่ต้องตาม</h2><a class="small" href="#topics">ดูทั้งหมด</a></header>
+        <div class="stack">${follow.length?follow.map(topicCard).join(""):`<div class="empty"><b>ไม่มีหัวข้อค้าง</b>เวลาคุยกับฝ่ายอื่นแล้วยังไม่ได้คำตอบ ให้จดไว้ที่นี่</div>`}</div>
+      </section>
+    </div>`;
+}
+const byCreated=(a,b)=>(a.createdAt||0)-(b.createdAt||0);
+
+/* ---------- view: log ---------- */
+function filteredLogs(){
+  const u=S.ui;const t=today();let ls=S.logs.slice();
+  if(u.lp!=="all")ls=ls.filter(l=>l.projectId===u.lp);
+  if(u.lr!=="all")ls=ls.filter(l=>l.date>=addDays(t,-Number(u.lr)+1));
+  if(u.lq){const q=u.lq.toLowerCase();ls=ls.filter(l=>[l.title,l.detail,l.area,l.ref].join(" ").toLowerCase().includes(q))}
+  return ls.sort((a,b)=>b.date.localeCompare(a.date)||byCreated(a,b));
+}
+function vLog(){
+  const u=S.ui;const ls=filteredLogs();const days={};ls.forEach(l=>(days[l.date]=days[l.date]||[]).push(l));
+  const ranges=[["7","7 วัน"],["30","30 วัน"],["90","3 เดือน"],["all","ทั้งหมด"]];
+  return `<div class="head"><div><h1>บันทึกงาน</h1><p>ทำอะไรกับเว็บไปบ้างในแต่ละวัน พัฒนาตรงไหน</p></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="report">สรุปเพื่ออัปเดตงาน</button><button class="btn primary" data-act="newLog">+ บันทึกงาน</button></div></div>
+    <div class="toolbar">
+      <div class="grow"><input id="lq" class="input" type="search" placeholder="ค้นหา หัวข้อ / ส่วนของเว็บ / commit" value="${esc(u.lq)}" data-bind="lq"></div>
+      <select id="lp" class="input" style="width:auto" data-bind="lp"><option value="all">ทุกโปรเจกต์</option>${S.projects.map(p=>`<option value="${esc(p.id)}" ${u.lp===p.id?"selected":""}>${esc(p.name)}</option>`).join("")}</select>
+      <div class="seg">${ranges.map(([k,l])=>`<button data-act="setUi" data-k="lr" data-v="${k}" aria-pressed="${u.lr===k}">${l}</button>`).join("")}</div>
+    </div>
+    <section class="panel">${Object.keys(days).length?Object.keys(days).map(d=>`<div class="day"><div class="day-h"><b>${esc(fmtDay(d))}</b><span class="muted small mono">${days[d].length} รายการ</span>${d===today()?'<span class="pill info">วันนี้</span>':""}</div>${days[d].map(l=>logRow(l)).join("")}</div>`).join("")
+      :`<div class="empty"><b>${S.logs.length?"ไม่พบรายการตามตัวกรองนี้":"ยังไม่มีบันทึกงาน"}</b>${S.logs.length?"ลองขยายช่วงเวลา หรือล้างคำค้นหา":"เริ่มจดวันละไม่กี่บรรทัด พอถึงเวลาอัปเดตงานก็กด “สรุปเพื่ออัปเดตงาน” ได้เลย"}</div>`}</section>`;
+}
+
+/* ---------- view: topics ---------- */
+function vTopics(){
+  const u=S.ui;const t=today();
+  const groups=[["active","ยังค้าง",x=>x.status==="open"||x.status==="waiting"],["due","ถึงกำหนดตาม",x=>(x.status==="open"||x.status==="waiting")&&x.followUp&&x.followUp<=t],["answered","ได้คำตอบแล้ว",x=>x.status==="answered"],["closed","ปิดแล้ว",x=>x.status==="closed"],["all","ทั้งหมด",()=>true]];
+  const g=groups.find(x=>x[0]===u.ts)||groups[0];
+  let ts=S.topics.filter(g[2]);
+  if(u.td)ts=ts.filter(x=>(x.dept||"")===u.td);
+  const cf=u.cycFilter&&S.cycles.find(c=>c.id===u.cycFilter);
+  if(cf)ts=ts.filter(x=>x.cycleId===cf.id);
+  if(u.tq){const q=u.tq.toLowerCase();ts=ts.filter(x=>[x.title,x.question,x.answer,x.dept,x.contact,(x.updates||[]).map(n=>n.text).join(" ")].join(" ").toLowerCase().includes(q))}
+  ts.sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+  const depts=uniq(S.topics.map(x=>x.dept));
+  return `<div class="head"><div><h1>หัวข้อที่คุยกับฝ่ายอื่น</h1><p>จดประเด็นที่ถาม คำตอบที่ได้ และวันที่ต้องตามต่อ</p></div><button class="btn primary" data-act="newTopic">+ หัวข้อใหม่</button></div>
+    <div class="toolbar">
+      <div class="seg">${groups.map(([k,l,f])=>`<button data-act="setUi" data-k="ts" data-v="${k}" aria-pressed="${u.ts===k}">${l} <span class="mono">${S.topics.filter(f).length}</span></button>`).join("")}</div>
+      <div class="grow"><input id="tq" class="input" type="search" placeholder="ค้นหาในหัวข้อ คำถาม คำตอบ" value="${esc(u.tq)}" data-bind="tq"></div>
+      <select id="td" class="input" style="width:auto" data-bind="td"><option value="">ทุกฝ่าย</option>${depts.map(d=>`<option ${u.td===d?"selected":""}>${esc(d)}</option>`).join("")}</select>
+      ${cf?`<button class="btn sm" data-act="clearCyc">${esc(cf.label)} ✕</button>`:""}
+    </div>
+    ${ts.length?`<div class="topics">${ts.map(topicCard).join("")}</div>`:`<div class="empty"><b>${S.topics.length?"ไม่มีหัวข้อในกลุ่มนี้":"ยังไม่มีหัวข้อ"}</b>${S.topics.length?"ลองเลือกกลุ่มอื่นด้านบน":"เช่น “ยอดงวด ต.ค. ไม่ตรงกับรายงานบัญชี” ถามฝ่ายบัญชี แล้วค่อยมาเติมคำตอบทีหลัง"}</div>`}`;
+}
+
+/* ---------- view: cycles ---------- */
+function vCycles(){
+  const cs=[...S.cycles].sort((a,b)=>(b.startDate||b.month||"").localeCompare(a.startDate||a.month||""));
+  const cur=currentCycle();const t=today();
+  return `<div class="head"><div><h1>งวดงาน</h1><p>Timeline งานตรวจสอบรายเดือน วันเริ่มงวดแต่ละเดือนไม่เท่ากัน ใส่ได้เอง</p></div><button class="btn primary" data-act="newCycle">+ งวดใหม่</button></div>
+  <div class="stack">${cs.length?cs.map(c=>{const ms=msSorted(c);const done=ms.filter(m=>m.done).length;const st=cycleState(c);
+    const tps=S.topics.filter(x=>x.cycleId===c.id);const openT=tps.filter(x=>x.status==="open"||x.status==="waiting").length;
+    return `<article class="cyc">
+      <div class="cyc-h"><div><h2>${esc(c.label||"งวดงาน")} ${c===cur?'<span class="pill info">ปัจจุบัน</span>':""}</h2>
+        <div class="dates"><span>ส่งตรวจล่วงหน้า<b>${esc(fmt(c.preDate))}</b></span><span>เริ่มงวด<b>${esc(fmt(c.startDate))}</b></span><span>ปิดงวด<b>${esc(fmt(c.endDate))}</b></span></div></div>
+        <div style="display:flex;gap:8px;align-items:center"><span class="small muted">${esc(st.big)} ${esc(st.txt)}</span><button class="btn sm" data-act="editCycle" data-id="${esc(c.id)}">แก้ไข</button></div></div>
+      <div class="bar"><i style="width:${ms.length?Math.round(done/ms.length*100):0}%"></i></div>
+      <div class="small muted" style="margin-bottom:6px">เสร็จ ${done}/${ms.length} ขั้นตอน · หัวข้อที่คุย ${tps.length}${openT?` (ค้าง ${openT})`:""} ${tps.length?`<a href="#topics" data-act="cycleTopics" data-id="${esc(c.id)}">ดูหัวข้อ</a>`:""}</div>
+      ${ms.map(m=>`<label class="chk ${m.done?"done":""} ${!m.done&&m.date&&m.date<t?"late":""}"><input type="checkbox" ${m.done?"checked":""} data-act="toggleMs" data-id="${esc(c.id)}" data-ms="${esc(m.id)}"><span class="d">${esc(fmt(m.date))}</span><span class="t">${esc(m.title)}</span></label>`).join("")}
+      ${c.note?`<p class="small muted" style="white-space:pre-wrap;margin:8px 0 0">${esc(c.note)}</p>`:""}
+    </article>`}).join(""):`<div class="empty"><b>ยังไม่มีงวดงาน</b>กด “+ งวดใหม่” เลือกเดือน ใส่วันเริ่มงวดจริง แล้วกด “เติมจากแม่แบบ”</div>`}</div>`;
+}
+
+/* ---------- view: setup ---------- */
+function vSetup(){
+  const tpl=(S.tpl&&S.tpl.items)||[];
+  return `<div class="head"><div><h1>ตั้งค่า</h1><p>โปรเจกต์เว็บ และแม่แบบขั้นตอนของงวดงาน</p></div></div>
+  <div class="grid2">
+    <section class="panel"><header><h2>โปรเจกต์</h2><button class="btn sm" data-act="newProject">+ เพิ่ม</button></header>
+      ${S.projects.length?S.projects.map(p=>`<div class="entry" data-act="editProject" data-id="${esc(p.id)}" role="button" tabindex="0"><div class="meta">${projTag(p.id)}<span class="chip">${p.kind==="shared"?"ร่วมกับทีมอื่น":"ของเรา"}</span></div><div class="small muted mono">${S.logs.filter(l=>l.projectId===p.id).length} บันทึก</div>${p.repo||p.note?`<div class="detail">${p.repo?`<span class="ref">${esc(p.repo)}</span> `:""}${esc(p.note||"")}</div>`:""}</div>`).join(""):`<div class="empty"><b>ยังไม่มีโปรเจกต์</b>เพิ่มเว็บที่ดูแลอยู่ เช่น เว็บหลัก และเว็บที่รวมกับทีมอื่น</div>`}
+    </section>
+    <section class="panel"><header><h2>แม่แบบขั้นตอนงวด</h2><button class="btn sm" data-act="editTpl">แก้ไข</button></header>
+      <p class="small muted" style="margin-top:0">ตัวเลขคือจำนวนวันเทียบกับ “วันเริ่มงวด” (ติดลบ = ก่อนเริ่มงวด) ใช้เติม timeline ตอนสร้างงวดใหม่</p>
+      ${tpl.length?tpl.map(i=>`<div class="chk"><span class="d">${i.offset>0?"+":""}${esc(i.offset)} วัน</span><span class="t">${esc(i.title)}</span></div>`).join(""):`<div class="empty">ยังไม่มีแม่แบบ</div>`}
+    </section>
+    <section class="panel"><header><h2>สำรองข้อมูล</h2></header>
+      <p class="small muted" style="margin-top:0">ข้อมูลเก็บในที่เก็บของหน้านี้ เปิดจากเครื่องไหนก็เห็นเหมือนกัน ดาวน์โหลดไฟล์ JSON ไว้สำรองได้</p>
+      <button class="btn" data-act="exportJson">ดาวน์โหลด JSON</button>
+      <p class="small muted mono">${S.logs.length} บันทึก · ${S.topics.length} หัวข้อ · ${S.cycles.length} งวด</p>
+    </section>
+  </div>`;
+}
+
+/* ---------- modal ---------- */
+let M=null;
+function openModal(title,html,onSave,onDelete,onMount){
+  M={onSave,onDelete};$("#mTitle").textContent=title;
+  $("#mForm").innerHTML=html+`<div class="foot">${onDelete?`<button type="button" class="btn danger" data-act="askDelete">ลบ</button>`:""}<div class="r"><button type="button" class="btn" data-act="closeModal">ยกเลิก</button>${onSave?`<button type="submit" class="btn primary">บันทึก</button>`:""}</div></div>`;
+  $("#modal").hidden=false;if(onMount)onMount($("#mForm"));
+  const f=$("#mForm").querySelector("[autofocus]")||$("#mForm").querySelector("input,textarea,select");if(f)f.focus();
+}
+function closeModal(){$("#modal").hidden=true;$("#mForm").innerHTML="";M=null;render()}
+$("#mForm").addEventListener("submit",async e=>{e.preventDefault();if(!M||!M.onSave)return;const fd=Object.fromEntries(new FormData(e.target));const ok=await M.onSave(fd,e.target);if(ok!==false)closeModal()});
+$("#modal").addEventListener("mousedown",e=>{if(e.target.id==="modal")closeModal()});
+
+const opt=(m,v)=>Object.entries(m).map(([k,l])=>`<option value="${esc(k)}" ${k===v?"selected":""}>${esc(Array.isArray(l)?l[0]:l)}</option>`).join("");
+const projOpts=v=>S.projects.map(p=>`<option value="${esc(p.id)}" ${p.id===v?"selected":""}>${esc(p.name)}</option>`).join("")+`<option value="" ${!v?"selected":""}>ไม่ระบุ</option>`;
+const dl=(id,vals)=>`<datalist id="${id}">${vals.map(v=>`<option value="${esc(v)}">`).join("")}</datalist>`;
+
+/* log form */
+function logForm(l){
+  const isNew=!l;l=l||{date:today(),projectId:(S.projects[0]||{}).id||"",type:"feature",status:"done"};
+  const areas=uniq(S.logs.map(x=>x.area));
+  openModal(isNew?"บันทึกงาน":"แก้ไขบันทึกงาน",`
+    <div class="frow"><div class="f"><label for="l_date">วันที่</label><input id="l_date" class="input" type="date" name="date" value="${esc(l.date)}" required></div>
+      <div class="f"><label for="l_proj">โปรเจกต์</label><select id="l_proj" class="input" name="projectId">${projOpts(l.projectId)}</select></div></div>
+    <div class="f"><label for="l_title">ทำอะไร</label><input id="l_title" class="input" name="title" value="${esc(l.title||"")}" placeholder="เช่น เพิ่มตัวกรองวันที่ในหน้ารายงานงวด" required autofocus></div>
+    <div class="frow"><div class="f"><label for="l_area">ส่วนของเว็บ / โมดูล</label><input id="l_area" class="input" name="area" list="areas" value="${esc(l.area||"")}" placeholder="เช่น หน้ารายงาน, API, Login"></div>
+      <div class="f"><label for="l_type">ประเภท</label><select id="l_type" class="input" name="type">${opt(TYPES,l.type)}</select></div>
+      <div class="f"><label for="l_status">สถานะ</label><select id="l_status" class="input" name="status">${opt(LSTAT,l.status)}</select></div></div>
+    <div class="f"><label for="l_detail">รายละเอียด (ไม่บังคับ)</label><textarea id="l_detail" class="input" name="detail" placeholder="ไฟล์ที่แก้ เหตุผล สิ่งที่ต้องทำต่อ">${esc(l.detail||"")}</textarea></div>
+    <div class="f"><label for="l_ref">อ้างอิง (commit / branch / ลิงก์)</label><input id="l_ref" class="input" name="ref" value="${esc(l.ref||"")}" placeholder="เช่น a1b2c3d หรือ feature/report-filter"></div>
+    ${dl("areas",areas)}`,
+    async fd=>{const id=l.id||newId("logs");return put("logs",id,{date:fd.date,projectId:fd.projectId,title:fd.title.trim(),area:fd.area.trim(),type:fd.type,status:fd.status,detail:fd.detail.trim(),ref:fd.ref.trim(),createdAt:l.createdAt||Date.now(),updatedAt:Date.now()}).then(ok=>{if(ok)toast("บันทึกแล้ว");return ok})},
+    isNew?null:()=>del("logs",l.id));
+}
+/* topic form */
+function topicForm(x){
+  const isNew=!x;x=x||{status:"waiting",cycleId:(currentCycle()||{}).id||"",createdAt:Date.now(),date:today()};
+  const cycOpts=[...S.cycles].sort((a,b)=>(b.startDate||"").localeCompare(a.startDate||"")).map(c=>`<option value="${esc(c.id)}" ${c.id===x.cycleId?"selected":""}>${esc(c.label)}</option>`).join("");
+  const ups=(x.updates||[]).slice().sort((a,b)=>a.at.localeCompare(b.at));
+  openModal(isNew?"หัวข้อใหม่":"หัวข้อที่คุย",`
+    <div class="f"><label for="t_title">หัวข้อ</label><input id="t_title" class="input" name="title" value="${esc(x.title||"")}" required autofocus placeholder="เช่น ยอดเที่ยววิ่งงวด พ.ย. ไม่ตรงกับรายงาน"></div>
+    <div class="frow"><div class="f"><label for="t_dept">ฝ่าย</label><input id="t_dept" class="input" name="dept" list="depts" value="${esc(x.dept||"")}" placeholder="เช่น บัญชี, ปฏิบัติการ"></div>
+      <div class="f"><label for="t_contact">คุยกับใคร</label><input id="t_contact" class="input" name="contact" value="${esc(x.contact||"")}"></div>
+      <div class="f"><label for="t_date">วันที่เปิดประเด็น</label><input id="t_date" class="input" type="date" name="date" value="${esc(x.date||today())}"></div></div>
+    <div class="f"><label for="t_q">ปัญหา / คำถาม</label><textarea id="t_q" class="input" name="question">${esc(x.question||"")}</textarea></div>
+    <div class="f"><label for="t_a">คำตอบ / ข้อสรุป</label><textarea id="t_a" class="input" name="answer" placeholder="เติมเมื่อได้คำตอบ">${esc(x.answer||"")}</textarea></div>
+    <div class="frow"><div class="f"><label for="t_status">สถานะ</label><select id="t_status" class="input" name="status">${opt(TSTAT,x.status)}</select></div>
+      <div class="f"><label for="t_fu">ตามต่อวันที่</label><input id="t_fu" class="input" type="date" name="followUp" value="${esc(x.followUp||"")}"></div>
+      <div class="f"><label for="t_cyc">งวด</label><select id="t_cyc" class="input" name="cycleId"><option value="">ไม่ผูกกับงวด</option>${cycOpts}</select></div></div>
+    <div class="f"><span class="lbl">บันทึกความคืบหน้า</span>${ups.length?`<div class="thread">${ups.map(n=>`<div><span class="mono">${esc(fmt(n.at))}</span>${esc(n.text)}</div>`).join("")}</div>`:""}
+      <textarea id="t_up" class="input" name="update" placeholder="เช่น โทรตามแล้ว รอส่งไฟล์พรุ่งนี้" style="min-height:50px"></textarea></div>
+    ${dl("depts",uniq(S.topics.map(t=>t.dept)))}`,
+    async fd=>{const id=x.id||newId("topics");const updates=(x.updates||[]).slice();if(fd.update.trim())updates.push({at:today(),text:fd.update.trim()});
+      if(fd.answer.trim()&&!x.answer&&fd.status==="waiting")fd.status="answered";
+      const ok=await put("topics",id,{title:fd.title.trim(),dept:fd.dept.trim(),contact:fd.contact.trim(),date:fd.date,question:fd.question.trim(),answer:fd.answer.trim(),status:fd.status,followUp:fd.followUp,cycleId:fd.cycleId,updates,createdAt:x.createdAt||Date.now(),updatedAt:Date.now()});
+      if(ok)toast("บันทึกแล้ว");return ok},
+    isNew?null:()=>del("topics",x.id));
+}
+/* cycle form */
+function msRow(m){return `<div class="msrow" data-msid="${esc(m.id||"")}"><input type="checkbox" ${m.done?"checked":""} aria-label="เสร็จแล้ว" class="ms-done"><input class="input ms-title" value="${esc(m.title||"")}" placeholder="ขั้นตอน" aria-label="ขั้นตอน"><input class="input ms-date" type="date" value="${esc(m.date||"")}" aria-label="วันที่"><button type="button" class="btn ghost sm" data-act="rmMs" aria-label="ลบขั้นตอน">✕</button></div>`}
+function cycleForm(c){
+  const isNew=!c;const nm=new Date();const mo=nm.getFullYear()+"-"+pad(nm.getMonth()+1);
+  c=c||{month:mo,label:monthLabel(mo),milestones:[]};
+  openModal(isNew?"งวดใหม่":"แก้ไขงวด",`
+    <div class="frow"><div class="f"><label for="c_month">เดือนของงวด</label><input id="c_month" class="input" type="month" name="month" value="${esc(c.month||"")}" required></div>
+      <div class="f"><label for="c_label">ชื่องวด</label><input id="c_label" class="input" name="label" value="${esc(c.label||"")}" required></div></div>
+    <div class="frow"><div class="f"><label for="c_pre">ส่งตรวจล่วงหน้า</label><input id="c_pre" class="input" type="date" name="preDate" value="${esc(c.preDate||"")}"></div>
+      <div class="f"><label for="c_start">วันเริ่มงวดจริง</label><input id="c_start" class="input" type="date" name="startDate" value="${esc(c.startDate||"")}" required></div>
+      <div class="f"><label for="c_end">ปิดงวด</label><input id="c_end" class="input" type="date" name="endDate" value="${esc(c.endDate||"")}"></div></div>
+    <div class="f"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span class="lbl">ขั้นตอนใน timeline</span><span style="display:flex;gap:6px"><button type="button" class="btn sm" data-act="fillTpl">เติมจากแม่แบบ</button><button type="button" class="btn sm" data-act="addMs">+ ขั้นตอน</button></span></div>
+      <div id="msList" class="stack" style="gap:6px">${msSorted(c).map(msRow).join("")}</div></div>
+    <div class="f"><label for="c_note">หมายเหตุ</label><textarea id="c_note" class="input" name="note" placeholder="เช่น งวดนี้เลื่อนเพราะวันหยุดยาว">${esc(c.note||"")}</textarea></div>`,
+    async (fd,form)=>{const id=c.id||newId("cycles");
+      const milestones=[...form.querySelectorAll(".msrow")].map(r=>({id:r.dataset.msid||Math.random().toString(36).slice(2,9),title:r.querySelector(".ms-title").value.trim(),date:r.querySelector(".ms-date").value,done:r.querySelector(".ms-done").checked})).filter(m=>m.title);
+      const ok=await put("cycles",id,{month:fd.month,label:fd.label.trim(),preDate:fd.preDate,startDate:fd.startDate,endDate:fd.endDate,note:fd.note.trim(),milestones,createdAt:c.createdAt||Date.now(),updatedAt:Date.now()});
+      if(ok)toast("บันทึกงวดแล้ว");return ok},
+    isNew?null:()=>del("cycles",c.id),
+    form=>{const m=form.querySelector("#c_month"),lb=form.querySelector("#c_label");let auto=isNew;lb.addEventListener("input",()=>auto=false);m.addEventListener("change",()=>{if(auto)lb.value=monthLabel(m.value)})});
+}
+function monthLabel(mo){if(!/^\d{4}-\d{2}$/.test(mo||""))return "งวดงาน";return "งวด "+parse(mo+"-01").toLocaleDateString("th-TH",{month:"long",year:"numeric"})}
+function fillTpl(){
+  const start=$("#c_start").value;if(!start){toast("ใส่วันเริ่มงวดจริงก่อน แล้วค่อยเติมจากแม่แบบ",true);$("#c_start").focus();return}
+  const items=(S.tpl&&S.tpl.items)||[];if(!items.length){toast("ยังไม่มีแม่แบบ ไปตั้งค่าได้ที่หน้า ตั้งค่า",true);return}
+  const list=$("#msList");const have=new Set([...list.querySelectorAll(".ms-title")].map(i=>i.value.trim()));
+  items.forEach(i=>{if(!have.has(i.title))list.insertAdjacentHTML("beforeend",msRow({title:i.title,date:addDays(start,Number(i.offset)||0)}))});
+  const pre=items.find(i=>/ล่วงหน้า/.test(i.title));if(pre&&!$("#c_pre").value)$("#c_pre").value=addDays(start,Number(pre.offset)||0);
+  const last=items.reduce((a,i)=>Math.max(a,Number(i.offset)||0),0);if(!$("#c_end").value&&last>0)$("#c_end").value=addDays(start,last);
+}
+/* project + template forms */
+function projectForm(p){
+  const isNew=!p;p=p||{kind:"own",color:COLORS[S.projects.length%COLORS.length]};
+  openModal(isNew?"เพิ่มโปรเจกต์":"แก้ไขโปรเจกต์",`
+    <div class="f"><label for="p_name">ชื่อ</label><input id="p_name" class="input" name="name" value="${esc(p.name||"")}" required autofocus></div>
+    <div class="frow"><div class="f"><label for="p_kind">ประเภท</label><select id="p_kind" class="input" name="kind"><option value="own" ${p.kind!=="shared"?"selected":""}>เว็บของเรา</option><option value="shared" ${p.kind==="shared"?"selected":""}>รวมกับทีมอื่น</option></select></div>
+      <div class="f"><label for="p_color">สี</label><select id="p_color" class="input" name="color">${COLORS.map((c,i)=>`<option value="${c}" ${p.color===c?"selected":""}>${["น้ำเงิน","ส้ม","เขียวหัวเป็ด","ม่วง","ชมพู","เขียว"][i]}</option>`).join("")}</select></div></div>
+    <div class="f"><label for="p_repo">Repo / โฟลเดอร์ในเครื่อง</label><input id="p_repo" class="input" name="repo" value="${esc(p.repo||"")}"></div>
+    <div class="f"><label for="p_note">หมายเหตุ</label><textarea id="p_note" class="input" name="note">${esc(p.note||"")}</textarea></div>`,
+    async fd=>{const id=p.id||newId("projects");return put("projects",id,{name:fd.name.trim(),kind:fd.kind,color:fd.color,repo:fd.repo.trim(),note:fd.note.trim(),order:p.order!=null?p.order:S.projects.length})},
+    isNew?null:()=>del("projects",p.id));
+}
+function tplForm(){
+  const items=(S.tpl&&S.tpl.items)||[];
+  const row=i=>`<div class="msrow tplrow"><span class="muted small">วัน</span><input class="input tp-title" value="${esc(i.title||"")}" placeholder="ขั้นตอน" aria-label="ขั้นตอน"><input class="input tp-off mono" type="number" value="${esc(i.offset!=null?i.offset:0)}" aria-label="จำนวนวันจากวันเริ่มงวด"><button type="button" class="btn ghost sm" data-act="rmMs" aria-label="ลบ">✕</button></div>`;
+  openModal("แม่แบบขั้นตอนงวด",`<p class="small muted" style="margin:0">ช่องตัวเลข = จำนวนวันนับจากวันเริ่มงวด (เช่น -5 คือ 5 วันก่อนเริ่มงวด)</p>
+    <div id="tplList" class="stack" style="gap:6px">${items.map(row).join("")}</div>
+    <button type="button" class="btn sm" data-act="addTpl" style="align-self:flex-start">+ ขั้นตอน</button>`,
+    async (fd,form)=>{const its=[...form.querySelectorAll(".tplrow")].map(r=>({title:r.querySelector(".tp-title").value.trim(),offset:Number(r.querySelector(".tp-off").value)||0})).filter(i=>i.title).sort((a,b)=>a.offset-b.offset);
+      try{await S.db.doc("config/template").set({items:its});toast("บันทึกแม่แบบแล้ว");return true}catch(e){toast(errMsg(e),true);return false}});
+  tplForm.row=row;
+}
+
+/* report */
+function reportText(from,to,pid){
+  const ls=S.logs.filter(l=>l.date>=from&&l.date<=to&&(!pid||l.projectId===pid)).sort((a,b)=>a.date.localeCompare(b.date)||byCreated(a,b));
+  const head=`สรุปงาน ${fmt(from,{day:"numeric",month:"short"})} – ${fmt(to,{day:"numeric",month:"short",year:"numeric"})}`;
+  const out=[head,""];
+  const byP={};ls.forEach(l=>(byP[l.projectId||""]=byP[l.projectId||""]||[]).push(l));
+  Object.keys(byP).forEach(k=>{const p=proj(k);out.push("■ "+(p?p.name:"อื่นๆ"));
+    const areas={};byP[k].forEach(l=>(areas[l.area||"ทั่วไป"]=areas[l.area||"ทั่วไป"]||[]).push(l));
+    Object.keys(areas).forEach(a=>{out.push("  "+a);areas[a].forEach(l=>out.push(`   - ${l.title}${l.status!=="done"?` (${LSTAT[l.status][0]})`:""}`))});out.push("")});
+  if(!ls.length)out.push("(ไม่มีบันทึกงานในช่วงนี้)","");
+  const tp=S.topics.filter(x=>{const u=x.updatedAt?ymd(new Date(x.updatedAt)):x.date;return (u>=from&&u<=to)||(x.date>=from&&x.date<=to)});
+  if(tp.length){out.push("■ ประเด็นที่ประสานกับฝ่ายอื่น");tp.forEach(x=>{out.push(`   - ${x.title}${x.dept?` [${x.dept}]`:""}: ${TSTAT[x.status][0]}`);if(x.answer)out.push(`     คำตอบ: ${x.answer.replace(/\n/g," ")}`)});out.push("")}
+  const pending=S.logs.filter(l=>l.status!=="done"&&l.date<=to);
+  if(pending.length){out.push("■ งานที่ยังค้าง");pending.forEach(l=>out.push(`   - ${l.title} (${LSTAT[l.status][0]})`))}
+  return out.join("\n").trim();
+}
+function reportForm(){
+  const t=today();
+  openModal("สรุปเพื่ออัปเดตงาน",`
+    <div class="frow"><div class="f"><label for="r_from">ตั้งแต่</label><input id="r_from" class="input" type="date" value="${monday(t)}"></div>
+      <div class="f"><label for="r_to">ถึง</label><input id="r_to" class="input" type="date" value="${t}"></div>
+      <div class="f"><label for="r_p">โปรเจกต์</label><select id="r_p" class="input"><option value="">ทั้งหมด</option>${S.projects.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></div></div>
+    <div class="seg" style="align-self:flex-start"><button type="button" data-act="rq" data-v="week">สัปดาห์นี้</button><button type="button" data-act="rq" data-v="last">สัปดาห์ที่แล้ว</button><button type="button" data-act="rq" data-v="month">เดือนนี้</button></div>
+    <textarea id="r_out" class="input report" readonly></textarea>
+    <button type="button" class="btn primary" data-act="copyReport" style="align-self:flex-start">คัดลอกข้อความ</button>`,null,null,
+    form=>{const upd=()=>{form.querySelector("#r_out").value=reportText(form.querySelector("#r_from").value,form.querySelector("#r_to").value,form.querySelector("#r_p").value)};form.addEventListener("input",upd);form.addEventListener("change",upd);upd();reportForm.upd=upd});
+}
+
+/* ---------- actions ---------- */
+const ACT={
+  closeModal,
+  newLog:()=>logForm(), editLog:id=>logForm(S.logs.find(l=>l.id===id)),
+  newTopic:()=>topicForm(), editTopic:id=>topicForm(S.topics.find(x=>x.id===id)),
+  newCycle:()=>cycleForm(), editCycle:id=>cycleForm(S.cycles.find(c=>c.id===id)),
+  newProject:()=>projectForm(), editProject:id=>projectForm(S.projects.find(p=>p.id===id)),
+  editTpl:()=>tplForm(), report:()=>reportForm(),
+  addTpl:()=>$("#tplList").insertAdjacentHTML("beforeend",tplForm.row({title:"",offset:0})),
+  addMs:()=>{$("#msList").insertAdjacentHTML("beforeend",msRow({}));$("#msList").lastElementChild.querySelector(".ms-title").focus()},
+  rmMs:(id,el)=>el.closest(".msrow").remove(), fillTpl,
+  setUi:(id,el)=>{S.ui[el.dataset.k]=el.dataset.v;render()},
+  cycleTopics:(id)=>{S.ui.ts="all";S.ui.tq="";S.ui.td="";S.ui.cycFilter=id},
+  clearCyc:()=>{S.ui.cycFilter=null;render()},
+  askDelete:(id,el)=>{const f=el.closest(".foot");f.innerHTML=`<div class="confirm" style="flex:1">ลบรายการนี้ถาวร กู้คืนไม่ได้<span style="display:flex;gap:6px"><button type="button" class="btn sm" data-act="closeModal">ไม่ลบ</button><button type="button" class="btn sm danger" data-act="doDelete">ยืนยันลบ</button></span></div>`},
+  doDelete:async()=>{if(M&&M.onDelete){const ok=await M.onDelete();if(ok){toast("ลบแล้ว");closeModal()}}},
+  toggleMs:async(id,el,e)=>{e.preventDefault();const c=S.cycles.find(x=>x.id===id);if(!c)return;const ms=(c.milestones||[]).map(m=>m.id===el.dataset.ms?Object.assign({},m,{done:!m.done}):m);
+    try{await S.db.collection("cycles").doc(id).update({milestones:ms,updatedAt:Date.now()})}catch(err){toast(errMsg(err),true)}},
+  rq:(id,el)=>{const t=today();let a=monday(t),b=t;if(el.dataset.v==="last"){b=addDays(monday(t),-1);a=monday(b)}if(el.dataset.v==="month"){a=t.slice(0,8)+"01"}$("#r_from").value=a;$("#r_to").value=b;reportForm.upd()},
+  copyReport:()=>{const ta=$("#r_out");const done=()=>toast("คัดลอกแล้ว");try{navigator.clipboard.writeText(ta.value).then(done,()=>{ta.select();toast("กด Ctrl+C เพื่อคัดลอก")})}catch(_){ta.select();toast("กด Ctrl+C เพื่อคัดลอก")}},
+  exportJson:async()=>{const data=JSON.stringify({exportedAt:new Date().toISOString(),projects:S.projects,logs:S.logs,topics:S.topics,cycles:S.cycles,template:S.tpl},null,2);
+    if(!S.dl){toast("เบราว์เซอร์นี้ดาวน์โหลดไฟล์จากหน้านี้ไม่ได้",true);return}
+    try{await S.dl.save({filename:`track-task-${today()}.json`,data});}catch(_){toast("ไม่ได้ดาวน์โหลดไฟล์",true)}}
+};
+document.addEventListener("click",e=>{const a=e.target.closest("[data-act]");if(!a)return;const fn=ACT[a.dataset.act];if(!fn)return;
+  if(a.tagName!=="INPUT"&&a.tagName!=="A")e.preventDefault();fn(a.dataset.id,a,e)});
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape"&&!$("#modal").hidden){closeModal();return}
+  const a=e.target.closest&&e.target.closest('[role="button"][data-act]');if(a&&(e.key==="Enter"||e.key===" ")){e.preventDefault();ACT[a.dataset.act](a.dataset.id,a,e);return}
+  if((e.key==="n"||e.key==="N")&&$("#modal").hidden&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();logForm()}
+});
+document.addEventListener("input",e=>{const k=e.target.dataset&&e.target.dataset.bind;if(!k)return;S.ui[k]=e.target.value;if(k==="tq")S.ui.cycFilter=null;render()});
+document.addEventListener("change",e=>{const k=e.target.dataset&&e.target.dataset.bind;if(!k||e.target.tagName!=="SELECT")return;S.ui[k]=e.target.value;render()});
+
+
+/* ---------- data ---------- */
+function boot(){
+  route();
+  const timer=setTimeout(()=>{S.slow=true;render()},10000);
+  if(!window.claude||!window.claude.use){S.err="หน้านี้ต้องเปิดผ่าน claude.ai เพื่อบันทึกข้อมูล";render();return}
+  window.claude.use("downloads").then(d=>{S.dl=d}).catch(()=>{});
+  window.claude.use("db").then(db=>{
+    if(!db){clearTimeout(timer);S.err="เปิดที่เก็บข้อมูลไม่ได้ ลองเข้าสู่ระบบ claude.ai แล้วเปิดหน้านี้ใหม่";render();return}
+    S.db=db;
+    const onErr=e=>{clearTimeout(timer);S.err=e&&e.code==="revoked"?"สิทธิ์เข้าถึงข้อมูลถูกยกเลิก":"โหลดข้อมูลไม่สำเร็จ ลองเปิดหน้านี้ใหม่";render()};
+    const done=k=>{S.loaded.add(k);if(S.loaded.size>=COLS.length){clearTimeout(timer);S.slow=false}};
+    COLS.forEach(k=>db.collection(k).onSnapshot(snap=>{
+      S[k]=snap.docs.map(d=>Object.assign({id:d.id},d.data()));
+      if(k==="projects")S.projects.sort((a,b)=>(a.order||0)-(b.order||0));
+      if(!snap.metadata.fromCache)done(k);
+      if($("#modal").hidden)render();else renderNav();
+    },onErr));
+    db.doc("config/template").onSnapshot(s=>{S.tpl=s.exists?s.data():null;if($("#modal").hidden)render()},()=>{});
+  },()=>{clearTimeout(timer);S.err="เปิดที่เก็บข้อมูลไม่ได้";render()});
+}
+boot();
+})();
+</script>

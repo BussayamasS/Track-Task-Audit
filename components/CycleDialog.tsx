@@ -1,0 +1,111 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { applyTemplate, deleteCycle, saveCycle } from "@/app/actions";
+import { monthLabel, prevMonth, today } from "@/lib/dates";
+import type { Cycle } from "@/lib/types";
+import { Field, FormFoot, Modal, Row, toast, toastError } from "./ui";
+
+export function CycleDialog({ cycle, templateCount, onClose }: { cycle?: Cycle | null; templateCount: number; onClose: () => void }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  // A cycle is named after the month of the data it checks (November) and is worked early the month after (December).
+  // Until mid-month the cycle in play is last month's; from the 15th on it is this month's, due early next month.
+  const t = today();
+  const mo = Number(t.slice(8)) >= 15 ? t.slice(0, 7) : prevMonth(t);
+  const [autoMonth, setAutoMonth] = useState(!cycle);
+  const [autoLabel, setAutoLabel] = useState(!cycle);
+  const [fromTemplate, setFromTemplate] = useState(true);
+  const [f, setF] = useState({
+    month: cycle?.month ?? mo,
+    label: cycle?.label ?? monthLabel(mo),
+    preDate: cycle?.preDate ?? "",
+    startDate: cycle?.startDate ?? "",
+    endDate: cycle?.endDate ?? "",
+    note: cycle?.note ?? "",
+  });
+  /** Change the data month and refresh the name while it is still on automatic. */
+  const withMonth = (next: typeof f, month: string) => ({ ...next, month, label: autoLabel ? monthLabel(month) : next.label });
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    start(async () => {
+      try {
+        await saveCycle({ ...f, id: cycle?.id, fromTemplate: !cycle && fromTemplate });
+        toast("บันทึกงวดแล้ว");
+        router.refresh();
+        onClose();
+      } catch (err) {
+        toastError(err);
+      }
+    });
+  };
+  const remove = () =>
+    start(async () => {
+      await deleteCycle(cycle!.id);
+      toast("ลบงวดแล้ว");
+      router.refresh();
+      onClose();
+    });
+  const addMissing = () =>
+    start(async () => {
+      try {
+        await applyTemplate(cycle!.id);
+        toast("เติมรายการจากแม่แบบแล้ว");
+        router.refresh();
+      } catch (err) {
+        toastError(err);
+      }
+    });
+
+  return (
+    <Modal title={cycle ? "แก้ไขงวด" : "งวดใหม่"} onClose={onClose}>
+      <form onSubmit={submit} className="flex flex-col gap-3 px-5 py-4" autoComplete="off">
+        <Row>
+          <Field label="งวดเดือน (เดือนของข้อมูลที่ตรวจ)" htmlFor="c_month">
+            <input id="c_month" className="input" type="month" value={f.month} required
+              onChange={(e) => { setAutoMonth(false); if (e.target.value) setF(withMonth(f, e.target.value)); }} />
+          </Field>
+          <Field label="ชื่องวด" htmlFor="c_label">
+            <input id="c_label" className="input" value={f.label} required onChange={(e) => { setAutoLabel(false); setF({ ...f, label: e.target.value }); }} />
+          </Field>
+        </Row>
+        <p className="-mt-1 text-sm text-muted">
+          งวดตั้งชื่อตามเดือนของข้อมูลที่ตรวจ ส่วนวันที่ด้านล่างคือวันที่ทำงานจริง เช่น เริ่ม 3 ธ.ค. คือ “งวด พฤศจิกายน” ใส่วันเริ่มงวดแล้วระบบเลือกเดือนให้ แก้เองได้
+          ถ้ายังไม่ชัวร์เรื่องวัน สร้างงวดไว้ก่อนแล้วค่อยกลับมาเติมทีหลังได้ รายการที่มาจากแม่แบบจะยังไม่มีวันที่ ใส่เองทีหลังเมื่อแน่ใจ
+        </p>
+        <Row>
+          <Field label="ส่งตรวจล่วงหน้า" htmlFor="c_pre"><input id="c_pre" className="input" type="date" value={f.preDate} onChange={set("preDate")} /></Field>
+          <Field label="วันเริ่มงวดจริง" htmlFor="c_start">
+            <input id="c_start" className="input" type="date" value={f.startDate}
+              onChange={(e) => {
+                const v = e.target.value;
+                // Work started in early December checks November's data.
+                const next = { ...f, startDate: v };
+                setF(autoMonth && v ? withMonth(next, prevMonth(v)) : next);
+              }} />
+          </Field>
+          <Field label="ปิดงวด" htmlFor="c_end"><input id="c_end" className="input" type="date" value={f.endDate} onChange={set("endDate")} /></Field>
+        </Row>
+        <Field label="หมายเหตุ" htmlFor="c_note"><textarea id="c_note" className="input" value={f.note} onChange={set("note")} placeholder="เช่น งวดนี้เลื่อนเพราะวันหยุดยาว" /></Field>
+        {!cycle ? (
+          <label className="flex items-start gap-2.5 rounded-xl bg-accent-wash px-3.5 py-3 text-sm">
+            <input type="checkbox" className="mt-1" checked={fromTemplate} onChange={(e) => setFromTemplate(e.target.checked)} disabled={!templateCount} />
+            <span>
+              เริ่มด้วยรายการจากแม่แบบ <span className="text-muted">({templateCount} รายการ: ขั้นตอนหลัก เช็คลิสต์ตรวจ และรายงานที่ต้องส่ง)</span>
+              <span className="block text-muted">เพิ่ม ลบ หรือแก้แต่ละรายการได้ในหน้างวดงาน และแก้แม่แบบได้ที่หน้าตั้งค่า</span>
+            </span>
+          </label>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-2 px-3.5 py-3 text-sm text-muted">
+            <span>เพิ่มรายการที่ยังขาดจากแม่แบบ (ไม่แตะรายการที่มีอยู่แล้ว)</span>
+            <button type="button" className="btn btn-sm" onClick={addMissing} disabled={pending || !templateCount}>เติมจากแม่แบบ</button>
+          </div>
+        )}
+        <FormFoot onCancel={onClose} onDelete={cycle ? remove : undefined} saving={pending} />
+      </form>
+    </Modal>
+  );
+}
