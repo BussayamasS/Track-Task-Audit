@@ -17,7 +17,7 @@ function Absolute-Path([string]$Value) {
 }
 if ((git branch --show-current).Trim() -ne 'main') { throw 'Run this from the main branch.' }
 if (git status --porcelain) { throw 'The source checkout has local changes. Resolve them before updating.' }
-if (Get-NetTCPConnection -LocalPort 3100 -State Listen -ErrorAction SilentlyContinue) { throw 'Stop the running Track Task server with Ctrl+C before updating.' }
+if (Get-NetTCPConnection -LocalPort 8093 -State Listen -ErrorAction SilentlyContinue) { throw 'Stop the running Track Task server with Ctrl+C before updating.' }
 $version = [version]((node --version).Trim().TrimStart('v'))
 if ($version -lt [version]'22.13.0') { throw 'Node.js 22.13 or newer is required (Node 24 LTS recommended).' }
 if (!$DataPath) {
@@ -75,7 +75,7 @@ try {
 # Activate only after all checks pass. The previous release and the data backup remain available.
 Set-Location -LiteralPath $repo
 if (git status --porcelain) { throw 'The source checkout changed while building. The candidate has not been activated.' }
-if (Get-NetTCPConnection -LocalPort 3100 -State Listen -ErrorAction SilentlyContinue) { throw 'Port 3100 is now in use. The candidate has not been activated.' }
+if (Get-NetTCPConnection -LocalPort 8093 -State Listen -ErrorAction SilentlyContinue) { throw 'Port 8093 is now in use. The candidate has not been activated.' }
 Run-Native 'git' @('merge','--ff-only',$target)
 $marker = Join-Path $repo '.track-task-release.json'
 $previous = if (Test-Path -LiteralPath $marker) { Get-Content -Raw -LiteralPath $marker | ConvertFrom-Json } else { $null }

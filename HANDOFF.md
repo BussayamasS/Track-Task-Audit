@@ -20,7 +20,7 @@ Next.js 15 (App Router, server actions) · React 19 · TypeScript · Tailwind CS
 
 ```powershell
 npm install        # ครั้งแรก
-npm run dev        # http://localhost:3100  (หรือ start.bat)
+npm run dev        # http://172.17.80.133:8093  (หรือ start.bat)
 npx tsc --noEmit   # ตรวจ type (ยังไม่มี test อัตโนมัติ)
 ```
 
@@ -140,7 +140,7 @@ legacy/track-task.html  เวอร์ชันแรกบน claude.ai (เ�
 - แยกทางชัดเจน: งานทั่วไป (`project_id IS NULL`) ใช้ `WorkDialog` + `saveWork` (หน้า วันนี้, บันทึกงาน, ปุ่ม N) ส่วนความคืบหน้าโปรเจกต์เว็บ (`project_id` ไม่ว่าง) ยังใช้ `LogDialog` + `saveLog` ที่หน้า `/projects` เหมือนเดิม ห้ามเอามาปนกัน
 - `/log` กรองตามหมวด กราฟเป็น "งานต่อสัปดาห์แยกตามหมวด" กับ "เวลา/จำนวนตามหมวด 30 วัน" (`CategoryWeeklyChart`, `CategoryShare` ใน `components/Charts.tsx`) หัววันแสดงเวลารวม สรุปเพื่ออัปเดตงานใส่ `[x นาที]`
 - ไฟล์หลายตัวในโปรเจกต์เป็น **CRLF** (บรรทัดจบแบบ Windows) ถ้าเขียนสคริปต์แก้ไฟล์ด้วยข้อความหลายบรรทัด ต้องรองรับทั้ง LF/CRLF
-- `.claude/launch.json` มี config `track-task-test` (พอร์ต 3101) ไว้เปิด dev server ตัวที่สองเพื่อทดสอบ/รัน migration ตอนที่ผู้ใช้เปิดตัวหลักที่พอร์ต 3100 อยู่ **แก้ `lib/db.ts` แล้วเซิร์ฟเวอร์ที่เปิดค้างอยู่ต้อง restart** ไม่งั้น migration ไม่รันและหน้าเว็บ 500
+- `.claude/launch.json` มี config `track-task-test` (พอร์ต 3101) ไว้เปิด dev server ตัวที่สองเพื่อทดสอบ/รัน migration ตอนที่ผู้ใช้เปิดตัวหลักที่พอร์ต 8093 อยู่ **แก้ `lib/db.ts` แล้วเซิร์ฟเวอร์ที่เปิดค้างอยู่ต้อง restart** ไม่งั้น migration ไม่รันและหน้าเว็บ 500
 
 
 ## แนบรูป (1 ธ.ค. 2026)
@@ -277,7 +277,7 @@ legacy/track-task.html  เวอร์ชันแรกบน claude.ai (เ�
 - **Accounts are created by an admin** on `/team` (temporary password, `must_change` forces a change at first login; admin can reset passwords and remove accounts - the folder is moved to `data/removed-users/`, not deleted). 5 wrong passwords for a name → 1 minute lock (in memory).
 - **Admin-only:** reading folders/git of the server machine (`fetchCommits`, `fetchFolderActivity`, `fetchFileDiff`, `findRepos`, and saving a project's `repoPath`). Today's folder reminder is skipped while viewing someone.
 - `middleware.ts` redirects anyone without a `tt_session` cookie to `/login` (APIs get 401); real validation happens in `lib/auth.ts`.
-- Sharing with colleagues: the app runs on one machine (`npm run dev`, port 3100); others open `http://<that PC's address>:3100`. Allow the port in Windows Firewall. The cookie is not `Secure` (plain http on the LAN); put it behind https if it is ever exposed beyond the LAN. The auth page `/login` is the only public route.
+- Sharing with colleagues: the app runs on one machine (`npm run dev`, host `172.17.80.133`, port 8093); others open `http://172.17.80.133:8093`. Allow the port in Windows Firewall. The cookie is not `Secure` (plain http on the LAN); put it behind https if it is ever exposed beyond the LAN. The auth page `/login` is the only public route.
 
 ## Profiles
 

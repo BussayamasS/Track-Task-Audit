@@ -12,11 +12,26 @@ import { WallpaperSettings } from "@/components/WallpaperSettings";
 import type { WallpaperSettings as Wallpaper } from "@/lib/wallpaper";
 import { AppearanceSettings } from "@/components/AppearanceSettings";
 import type { Appearance } from "@/lib/appearance";
+import { localFolderSupported, pickLocalFolder, savedFolderName } from "@/lib/local-folder";
 
-function ProjectDialog({ project, onClose }: { project?: Project; onClose: () => void }) {
+const UPLOAD_DOC_FILES = ["README.md", "readme.md", "HANDOFF.md", "PROJECT-HANDOFF.md", "CHANGELOG.md", "CLAUDE.md"];
+
+function readAsText(file: File): Promise<string> {
+  return new Promise((ok, fail) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result ?? ""));
+    r.onerror = () => fail(r.error);
+    r.readAsText(file);
+  });
+}
+
+function ProjectDialog({ project, userId, onClose }: { project?: Project; userId: number; onClose: () => void }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [repos, setRepos] = useState<string[]>([]);
+  const [uploadName, setUploadName] = useState("");
+  const [localOk, setLocalOk] = useState(false);
+  const [localName, setLocalName] = useState<string | null>(null);
   const [f, setF] = useState({
     name: project?.name ?? "",
     kind: project?.kind ?? "own",
@@ -27,7 +42,39 @@ function ProjectDialog({ project, onClose }: { project?: Project; onClose: () =>
   useEffect(() => {
     findRepos().then(setRepos).catch(() => setRepos([]));
   }, []);
+  useEffect(() => { setLocalOk(localFolderSupported()); }, []);
+  useEffect(() => {
+    if (!project?.id) return;
+    let on = true;
+    savedFolderName(userId, project.id).then((n) => { if (on) setLocalName(n); });
+    return () => { on = false; };
+  }, [userId, project?.id]);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  async function pickThisMachine() {
+    if (!project?.id) return;
+    try {
+      setLocalName(await pickLocalFolder(userId, project.id));
+      toast("ผูกโฟลเดอร์ในเครื่องนี้แล้ว หน้า \"โปรเจกต์เว็บ\" จะอ่านความคืบหน้าจากเครื่องนี้ต่อไป");
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      toastError(e);
+    }
+  }
+  async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (!files.length) return;
+    try {
+      const doc = files.find((file) => UPLOAD_DOC_FILES.includes(file.name)) ?? (files.length === 1 ? files[0] : null);
+      if (!doc) { toastError(new Error("ไม่พบไฟล์ README ในโฟลเดอร์ที่เลือก")); return; }
+      const text = await readAsText(doc);
+      setUploadName(files.length > 1 ? `${files[0].webkitRelativePath?.split("/")[0] || "โฟลเดอร์"} (${doc.name})` : doc.name);
+      setF((prev) => ({ ...prev, note: prev.note ? `${prev.note}\n\n--- ${doc.name} ---\n${text}` : text }));
+      toast("ดึงข้อความจากไฟล์ที่อัปโหลดใส่ช่องหมายเหตุแล้ว แก้ไขเพิ่มเติมได้");
+    } catch (err) {
+      toastError(err);
+    }
+  }
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     start(async () => {
@@ -77,6 +124,31 @@ function ProjectDialog({ project, onClose }: { project?: Project; onClose: () =>
               ))}
             </div>
           )}
+          <p className="mt-1.5 text-xs text-muted">
+            รายการข้างบนอ่านจากดิสก์ของเครื่องที่รันเซิร์ฟเวอร์ (โฟลเดอร์ใน D:\PM) ถ้าเปิดหน้านี้จากเครื่องอื่น ให้เว้นช่องนี้ว่างแล้วใช้ตัวเลือกด้านล่างแทน:
+          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            {localOk && project?.id ? (
+              <button type="button" className="btn btn-sm" onClick={pickThisMachine}>
+                {localName ? `เปลี่ยนโฟลเดอร์ในเครื่องนี้ (${localName})` : "เลือกโฟลเดอร์ในเครื่องนี้ (อ่านสด)"}
+              </button>
+            ) : localOk ? (
+              <span className="text-xs text-muted">บันทึกโปรเจกต์นี้ก่อน แล้วกด &quot;แก้ไข&quot; อีกครั้งเพื่อเชื่อมโฟลเดอร์ในเครื่องนี้แบบอ่านสด</span>
+            ) : null}
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <label className="btn btn-sm cursor-pointer">
+              หรืออัปโหลดโฟลเดอร์ครั้งเดียว
+              {/* @ts-expect-error -- non-standard attribute, Chromium/Firefox only */}
+              <input type="file" className="hidden" webkitdirectory="" directory="" multiple onChange={handleUpload} />
+            </label>
+            <label className="btn btn-sm cursor-pointer">
+              หรืออัปโหลดไฟล์ README
+              <input type="file" className="hidden" accept=".md,.txt,.rst,.adoc" onChange={handleUpload} />
+            </label>
+            {uploadName && <span className="text-xs text-muted">ดึงข้อมูลจาก: {uploadName}</span>}
+          </div>
+          {localOk && localName && <p className="mt-1 text-xs text-ok">เชื่อมโฟลเดอร์ในเครื่องนี้แล้ว: {localName} — ไปอ่านความคืบหน้าต่อได้ที่หน้า &quot;โปรเจกต์เว็บ&quot;</p>}
         </Field>
         <Field label="หมายเหตุ" htmlFor="p_note"><textarea id="p_note" className="input" value={f.note} onChange={set("note")} /></Field>
         <FormFoot onCancel={onClose} onDelete={project ? remove : undefined} saving={pending} />
@@ -85,7 +157,7 @@ function ProjectDialog({ project, onClose }: { project?: Project; onClose: () =>
   );
 }
 
-export function SettingsView({ appearance, wallpaper, projects, template, kinds, counts, dbPath, categories, catCounts }: { appearance: Appearance | null; wallpaper: Wallpaper | null; projects: Project[]; template: TemplateItem[]; kinds: CycleKind[]; counts: Record<number, number>; dbPath: string; categories: WorkCategory[]; catCounts: Record<number, number> }) {
+export function SettingsView({ userId, appearance, wallpaper, projects, template, kinds, counts, dbPath, categories, catCounts }: { userId: number; appearance: Appearance | null; wallpaper: Wallpaper | null; projects: Project[]; template: TemplateItem[]; kinds: CycleKind[]; counts: Record<number, number>; dbPath: string; categories: WorkCategory[]; catCounts: Record<number, number> }) {
   const [dlg, setDlg] = useState<{ project?: Project } | null>(null);
   const download = async () => {
     try {
@@ -142,7 +214,7 @@ export function SettingsView({ appearance, wallpaper, projects, template, kinds,
           <div><button className="btn" onClick={download}>ดาวน์โหลด JSON</button></div>
         </section>
       </div>
-      {dlg && <ProjectDialog project={dlg.project} onClose={() => setDlg(null)} />}
+      {dlg && <ProjectDialog project={dlg.project} userId={userId} onClose={() => setDlg(null)} />}
     </>
   );
 }
