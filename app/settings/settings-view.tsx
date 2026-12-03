@@ -14,7 +14,7 @@ import { AppearanceSettings } from "@/components/AppearanceSettings";
 import type { Appearance } from "@/lib/appearance";
 import { localFolderSupported, pickLocalFolder, savedFolderName } from "@/lib/local-folder";
 
-const UPLOAD_DOC_FILES = ["README.md", "readme.md", "HANDOFF.md", "PROJECT-HANDOFF.md", "CHANGELOG.md", "CLAUDE.md"];
+const UPLOAD_DOC_FILES = ["readme.md", "readme.txt", "readme", "handoff.md", "project-handoff.md", "changelog.md", "claude.md"];
 
 function readAsText(file: File): Promise<string> {
   return new Promise((ok, fail) => {
@@ -64,13 +64,24 @@ function ProjectDialog({ project, userId, onClose }: { project?: Project; userId
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
     if (!files.length) return;
+    const folderName = files[0].webkitRelativePath?.split("/")[0];
     try {
-      const doc = files.find((file) => UPLOAD_DOC_FILES.includes(file.name)) ?? (files.length === 1 ? files[0] : null);
-      if (!doc) { toastError(new Error("ไม่พบไฟล์ README ในโฟลเดอร์ที่เลือก")); return; }
-      const text = await readAsText(doc);
-      setUploadName(files.length > 1 ? `${files[0].webkitRelativePath?.split("/")[0] || "โฟลเดอร์"} (${doc.name})` : doc.name);
-      setF((prev) => ({ ...prev, note: prev.note ? `${prev.note}\n\n--- ${doc.name} ---\n${text}` : text }));
-      toast("ดึงข้อความจากไฟล์ที่อัปโหลดใส่ช่องหมายเหตุแล้ว แก้ไขเพิ่มเติมได้");
+      const doc =
+        files.find((file) => UPLOAD_DOC_FILES.includes(file.name.toLowerCase())) ??
+        files.find((file) => /\.(md|txt)$/i.test(file.name)) ??
+        (files.length === 1 ? files[0] : null);
+      if (doc) {
+        const text = await readAsText(doc);
+        setUploadName(folderName ? `${folderName} (${doc.name})` : doc.name);
+        setF((prev) => ({ ...prev, note: prev.note ? `${prev.note}\n\n--- ${doc.name} ---\n${text}` : text }));
+        toast("ดึงข้อความจากไฟล์ที่อัปโหลดใส่ช่องหมายเหตุแล้ว แก้ไขเพิ่มเติมได้");
+      } else {
+        // No readme-like file in the folder — at least record which folder this was, so the add still succeeds.
+        const label = folderName ?? "ไฟล์ที่อัปโหลด";
+        setUploadName(`${label} (ไม่พบไฟล์ README, ${files.length} ไฟล์)`);
+        setF((prev) => ({ ...prev, note: prev.note ? `${prev.note}\n\nโฟลเดอร์โปรเจกต์ (อัปโหลดจากเครื่องนี้): ${label}` : `โฟลเดอร์โปรเจกต์ (อัปโหลดจากเครื่องนี้): ${label}` }));
+        toast(`ไม่พบไฟล์ README แต่บันทึกชื่อโฟลเดอร์ "${label}" ไว้ในหมายเหตุแล้ว`);
+      }
     } catch (err) {
       toastError(err);
     }
