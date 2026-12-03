@@ -1,11 +1,12 @@
 "use server";
 
+import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { enter, getUser, listTeams, listUsers } from "@/lib/auth";
+import { enter, getUser, listTeams, listUsers, userDir } from "@/lib/auth";
 import { today } from "@/lib/dates";
-import { writeHandle } from "@/lib/db";
-import { pushAllTasks, relinkTask, setCategoryByName } from "@/lib/task-group";
+import { purgeAttachments, writeHandle } from "@/lib/db";
+import { leaveTask, pushAllTasks, relinkTask, setCategoryByName } from "@/lib/task-group";
 import { LOG_STATUS, PRIORITY } from "@/lib/types";
 import { listCycleKinds, listCycles, listLogs, listWorkCategories } from "@/lib/db";
 import { cycleToShared, toShared, resyncShared } from "@/lib/share-sync";
@@ -173,4 +174,22 @@ export async function updateTaskFor(userId: number, logId: number, patch: TaskPa
     try { relinkTask(uid, id); } catch { /* the owners text is saved; copies for named owners follow on the next save */ }
   }
   touch(uid, id);
+}
+
+/** Remove somebody's task from the progress tab entirely (its subtasks and attachments go with it). Other owners of a shared task keep theirs. */
+export async function deleteTaskFor(userId: number, logId: number) {
+  enter(await cookies(), true);
+  const uid = Number(userId);
+  const h = boardHandle(uid);
+  const id = Number(logId);
+  if (!h.prepare("SELECT 1 FROM logs WHERE id=? AND parent_id IS NULL AND project_id IS NULL").get(id)) throw new Error("ไม่พบงานนี้");
+  try { leaveTask(uid, id); } catch { /* the others keep their copies */ }
+  const kids = (h.prepare("SELECT id FROM logs WHERE parent_id=?").all(id) as { id: number }[]).map((r) => r.id);
+  purgeAttachments("log", [id, ...kids], h, path.join(userDir(uid), "attachments"));
+  h.prepare("DELETE FROM logs WHERE parent_id=?").run(id);
+  h.prepare("DELETE FROM logs WHERE id=?").run(id);
+  const affected = new Set([uid]);
+  try { for (const i of pushAllTasks(uid)) affected.add(i); } catch (error) { console.error("task sync", error); }
+  for (const i of affected) { try { resyncShared(i); } catch (error) { console.error("board sync", error); } }
+  refresh();
 }

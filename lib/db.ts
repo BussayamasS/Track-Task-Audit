@@ -525,13 +525,13 @@ function attachCounts(type: AttachmentOwner, handle: DatabaseSync = db): Map<num
   const rows = handle.prepare("SELECT owner_id, COUNT(*) AS n FROM attachments WHERE owner_type=? GROUP BY owner_id").all(type) as { owner_id: number; n: number }[];
   return new Map(rows.map((r) => [r.owner_id, r.n]));
 }
-/** Remove the images of the given owners (rows and files). Call when the owner is deleted. */
-export function purgeAttachments(type: AttachmentOwner, ownerIds: number[]) {
+/** Remove the images of the given owners (rows and files). Call when the owner is deleted. `handle`/`dir` let this target another account's database when deleting on their behalf (e.g. from the shared board). */
+export function purgeAttachments(type: AttachmentOwner, ownerIds: number[], handle: DatabaseSync = db, dir: string = attachDir()) {
   if (!ownerIds.length) return;
   const mark = ownerIds.map(() => "?").join(",");
-  const rows = (db.prepare("SELECT * FROM attachments WHERE owner_type=? AND owner_id IN (" + mark + ")").all(type, ...ownerIds) as Row[]).map(toAttachment);
-  db.prepare("DELETE FROM attachments WHERE owner_type=? AND owner_id IN (" + mark + ")").run(type, ...ownerIds);
-  rows.forEach((a) => fs.rm(attachmentFile(a), { force: true }, () => {}));
+  const rows = (handle.prepare("SELECT * FROM attachments WHERE owner_type=? AND owner_id IN (" + mark + ")").all(type, ...ownerIds) as Row[]).map(toAttachment);
+  handle.prepare("DELETE FROM attachments WHERE owner_type=? AND owner_id IN (" + mark + ")").run(type, ...ownerIds);
+  rows.forEach((a) => fs.rm(path.join(dir, a.id + extOf(a.mime)), { force: true }, () => {}));
 }
 
 export function listNotes(): Note[] {

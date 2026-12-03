@@ -5,7 +5,7 @@ import { celebratePet } from "@/components/PetCompanion";
 import { ChevronLeft, ChevronRight, Pencil, Plus, Printer, Search, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { addProgressFor, deleteProgressFor, editProgressFor, updateTaskFor, type TaskPatch } from "@/app/board-actions";
+import { addProgressFor, deleteProgressFor, deleteTaskFor, editProgressFor, updateTaskFor, type TaskPatch } from "@/app/board-actions";
 import { WorkChoice } from "@/components/WorkChoice";
 import { sameOption, splitOwners, uniqueOptions } from "@/lib/work-options";
 import { Avatar } from "@/components/Avatar";
@@ -226,6 +226,12 @@ function TaskCard({ i, t, week, end, edit, people, categories, projectOptions, o
             {workStatusFor(t.status).map((k: LogStatus) => <option key={k} value={k} style={{ color: "initial" }}>{LOG_STATUS[k][0]}</option>)}
           </select>
         ) : <span className="rounded-full px-3.5 py-1.5 text-sm font-semibold" style={pillStyle}>{LOG_STATUS[t.status as keyof typeof LOG_STATUS]?.[0] ?? t.status}</span>}
+        {edit && (
+          <button type="button" className="btn btn-ghost btn-sm !px-2 text-muted hover:text-bad print:hidden" aria-label="ลบงานนี้"
+            onClick={() => { if (window.confirm(`ลบงาน "${t.title}" ทิ้งเลยไหม? ลบแล้วกู้คืนไม่ได้`)) run(() => deleteTaskFor(t.userId, t.logId), "ลบงานแล้ว"); }}>
+            <Trash2 size={15} />
+          </button>
+        )}
       </header>
 
       <div className="mx-5 mt-4 grid grid-cols-2 gap-x-4 gap-y-3 rounded-2xl bg-surface/50 p-4 md:grid-cols-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.9fr)]">
