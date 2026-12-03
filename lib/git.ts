@@ -20,7 +20,7 @@ export function isRepo(dir: string) {
   }
 }
 
-/** Every folder next to this app (not just git repositories) — the candidate list for the project folder picker. */
+/** Every folder next to this app, and this app's own folder — the candidate list for the project folder picker. */
 export function scanRepos(): string[] {
   const projectRoot = path.resolve(process.env.TRACK_TASK_REPO_ROOT || process.cwd());
   const root = path.dirname(projectRoot);
@@ -33,9 +33,7 @@ export function scanRepos(): string[] {
   const out: string[] = [];
   for (const e of entries) {
     if (!e.isDirectory() || e.name.startsWith(".") || e.name === "node_modules") continue;
-    const full = path.join(root, e.name);
-    if (full === projectRoot) continue;
-    out.push(full);
+    out.push(path.join(root, e.name));
   }
   return out.sort();
 }
