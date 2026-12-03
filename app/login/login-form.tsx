@@ -22,7 +22,7 @@ export function LoginForm({ setup }: { setup: boolean }) {
         window.location.href = "/";
       } else {
         const r = await login(username, password);
-        window.location.href = r.mustChange ? "/team#password" : "/"; // full load so the page starts from the new session
+        window.location.href = r.mustChange ? "/profile#password" : "/"; // full load so the page starts from the new session
       }
     } catch (err) {
       setError(err instanceof Error && err.message.length < 200 ? err.message : "เข้าสู่ระบบไม่สำเร็จ ลองใหม่อีกครั้ง");
@@ -34,7 +34,7 @@ export function LoginForm({ setup }: { setup: boolean }) {
     <main className="flex min-h-screen items-center justify-center px-4 py-10">
       <form onSubmit={submit} className="panel w-full max-w-sm">
         <div className="mb-5 flex items-center gap-3">
-          <div className="brand-mark flex size-10 shrink-0 items-center justify-center rounded-xl text-white"><Route size={20} /></div>
+          <div className="brand-mark flex size-10 shrink-0 items-center justify-center rounded-xl"><Route size={20} /></div>
           <div className="leading-tight">
             <h1 className="text-xl font-bold text-ink">Track Task</h1>
             <p className="mt-0.5 text-sm text-muted">{setup ? "ตั้งค่าครั้งแรก: สร้างบัญชีแอดมิน" : "เข้าสู่ระบบ"}</p>

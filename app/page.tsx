@@ -1,13 +1,19 @@
+import { personalWork } from "@/lib/work-options";
+import { allCategoryNames, allWorkProjectNames, allWorkOwnerNames } from "@/lib/progress";
 import { cookies } from "next/headers";
-import { enterPage } from "@/lib/auth";
+import { enterPage, listUsers } from "@/lib/auth";
+import { pullQuietly } from "@/lib/cycle-group";
+import { pullTasksQuietly, taskSharedWith } from "@/lib/task-group";
 import { listCycleKinds, listCycleReviews, listCycles, listLogs, listNotes, listProjects, listTemplate, listTopics, listWorkCategories } from "@/lib/db";
 import { todayActivity } from "./actions";
 import { TodayView } from "./today-view";
 
 export default async function Page() {
-  enterPage(await cookies());
+  const { me, viewing } = enterPage(await cookies());
+  pullQuietly(me.id, viewing);
+  pullTasksQuietly(me.id, viewing);
   const activity = await todayActivity().catch(() => []);
   return (
-    <TodayView projects={listProjects()} logs={listLogs().filter(l => l.projectId == null)} topics={listTopics()} cycles={listCycles()} template={listTemplate()} kinds={listCycleKinds()} reviews={listCycleReviews()} notes={listNotes()} activity={activity} categories={listWorkCategories()} />
+    <TodayView defaultOwner={me.name} projectOptions={allWorkProjectNames()} categoryOptions={allCategoryNames()} ownerOptions={allWorkOwnerNames()} people={listUsers().map(({ id, name, username, emoji, avatarVer }) => ({ id, name, username, emoji, avatarVer }))} linked={taskSharedWith((viewing ?? me).id)} projects={listProjects()} logs={personalWork(listLogs().filter(l => l.projectId == null), me)} topics={listTopics()} cycles={listCycles()} template={listTemplate()} kinds={listCycleKinds()} reviews={listCycleReviews()} notes={listNotes()} activity={activity} categories={listWorkCategories()} />
   );
 }

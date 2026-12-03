@@ -10,3 +10,6 @@ data/attachments/
 # personal data: databases, accounts, uploaded images, backups
 data/
 .claude/settings.local.json
+.track-task-release.json
+.track-task-previous-release.json
+.track-task-release.json.tmp

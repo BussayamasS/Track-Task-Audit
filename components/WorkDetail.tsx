@@ -1,23 +1,47 @@
 "use client";
 
-import { CalendarDays, Check, Clock, Copy, Layers, Link2, Pencil, StickyNote } from "lucide-react";
+import { celebratePet } from "@/components/PetCompanion";
+
+import { CalendarDays, Check, Clock, Copy, Flag, Flame, FolderKanban, Layers, Link2, Pencil, StickyNote, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTransition, type ReactNode } from "react";
 import { setLogStatus } from "@/app/actions";
-import { fmtLong } from "@/lib/dates";
-import { LOG_STATUS, type Cycle, type Log, type WorkCategory } from "@/lib/types";
+import { diffDays, fmtFull, today } from "@/lib/dates";
+import { LOG_STATUS, PRIORITY, workStatusFor, type Cycle, type Log, type WorkCategory } from "@/lib/types";
+import { Avatar } from "./Avatar";
 import { AttachmentGallery } from "./Attachments";
+import { LogProgress } from "./LogProgress";
 import { fmtMinutes } from "./items";
 import { Subtasks } from "./Subtasks";
 import { Modal, Pill, toast, toastError } from "./ui";
 
-const MOOD: Record<string, string> = {
-  done: "เสร็จเรียบร้อยแล้ว เก่งมาก",
-  wip: "กำลังทำอยู่ ค่อยๆ ไปทีละอย่าง",
-  blocked: "ติดอยู่นิดหน่อย ลองดูว่ารอใครอยู่",
-};
+export type WorkPerson = { id: number; name: string; username: string; emoji: string; avatarVer: number };
 
-function Tile({ icon, label, tint, children }: { icon: ReactNode; label: string; tint: string; children: ReactNode }) {
+function OwnerList({ owners, people }: { owners: string; people: WorkPerson[] }) {
+  const names = [...new Set(owners.split(/[,;\n]/).map(name => name.trim()).filter(Boolean))];
+  if (!names.length) return <span className="text-muted">ไม่ระบุ</span>;
+  return <div className="flex flex-wrap gap-1.5">
+    {names.map(name => {
+      const person = people.find(p => p.name.toLowerCase() === name.toLowerCase() || p.username.toLowerCase() === name.toLowerCase());
+      return <span key={name} className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface-2 py-1 pl-1 pr-2 text-sm font-medium">
+        {person ? <Avatar user={person} size={24} /> : <span className="grid size-6 shrink-0 place-items-center rounded-full bg-sunk text-xs font-semibold text-ink">{name[0]?.toUpperCase()}</span>}
+        <span className="break-words">{person?.name ?? name}</span>
+      </span>;
+    })}
+  </div>;
+}
+
+function InfoRow({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
+  return <div className="flex items-start gap-3 py-3">
+    <span className="mt-0.5 shrink-0 text-muted">{icon}</span>
+    <div className="min-w-0 flex-1">
+      <div className="mb-1 text-xs text-muted">{label}</div>
+      <div className="text-sm font-medium text-ink break-words">{children}</div>
+    </div>
+  </div>;
+}
+
+export function Tile({ icon, label, tint, children }: { icon: ReactNode; label: string; tint: string; children: ReactNode }) {
   return (
     <div className="flex items-center gap-3 rounded-2xl bg-surface-2 px-3.5 py-3">
       <span className="grid size-9 shrink-0 place-items-center rounded-xl" style={{ background: `color-mix(in srgb, ${tint} 18%, transparent)`, color: tint }}>{icon}</span>
@@ -30,21 +54,25 @@ function Tile({ icon, label, tint, children }: { icon: ReactNode; label: string;
 }
 
 /** Read-only view of one piece of general work. Editing happens in WorkDialog, opened from the button here. */
-export function WorkDetail({ log, categories, cycles, kids = [], parent, onOpenLog, onEdit, onClose }: { log: Log; categories: WorkCategory[]; cycles: Cycle[]; kids?: Log[]; parent?: Log; onOpenLog?: (l: Log) => void; onEdit: () => void; onClose: () => void }) {
+export function WorkDetail({ linkedWith, log, categories, cycles, people = [], kids = [], parent, onOpenLog, onEdit, onClose }: { people?: WorkPerson[]; linkedWith?: string[]; log: Log; categories: WorkCategory[]; cycles: Cycle[]; kids?: Log[]; parent?: Log; onOpenLog?: (l: Log) => void; onEdit: () => void; onClose: () => void }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const cat = categories.find((c) => c.id === log.categoryId);
   const color = cat?.color ?? "var(--faint)";
   const cycle = cycles.find((c) => c.id === log.cycleId);
+  const prio = PRIORITY[log.priority];
   const isUrl = /^https?:\/\//i.test(log.ref.trim());
 
-  const markDone = () =>
+  const dueDays = log.targetDate ? diffDays(today(), log.targetDate) : null;
+  const dueLabel = dueDays == null || log.status === "done" || log.doneDate ? null :
+    dueDays < 0 ? `เกินกำหนด ${Math.abs(dueDays)} วัน` : dueDays === 0 ? "ครบกำหนดวันนี้" : `เหลือ ${dueDays} วัน`;
+  const changeStatus = (status: string) =>
     start(async () => {
       try {
-        await setLogStatus(log.id, "done");
-        toast("ทำเสร็จแล้ว");
+        await setLogStatus(log.id, status);
+        if (status === "done" && log.status !== "done") celebratePet();
+        toast("อัปเดตสถานะแล้ว");
         router.refresh();
-        onClose();
       } catch (e) {
         toastError(e);
       }
@@ -59,67 +87,79 @@ export function WorkDetail({ log, categories, cycles, kids = [], parent, onOpenL
   };
 
   return (
-    <Modal title="รายละเอียดงาน" onClose={onClose}>
-      <div className="flex flex-col gap-4 px-5 py-5">
-        <div className="rounded-3xl px-5 py-4" style={{ background: `color-mix(in srgb, ${color} 14%, var(--surface))`, border: `1px solid color-mix(in srgb, ${color} 30%, transparent)` }}>
-          <div className="mb-2.5 flex flex-wrap items-center gap-2">
+    <Modal title="รายละเอียดงาน" onClose={onClose} wide="xl">
+      <div className="flex flex-col gap-5 px-5 py-5 sm:px-6">
+        <header className="rounded-2xl border border-line px-5 py-4" style={{ borderLeft: `4px solid ${color}`, background: `color-mix(in srgb, ${color} 7%, var(--surface))` }}>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 text-sm font-semibold">
               <i className="size-2.5 rounded-full" style={{ background: color }} />
               {cat?.name ?? (log.area || "ไม่ระบุหมวด")}
             </span>
             <Pill map={LOG_STATUS} value={log.status} />
+            {prio && <span className="rounded-full px-3 py-1 text-xs font-semibold" style={{ color: "var(--ink)", background: `color-mix(in srgb, ${prio[1]} 22%, var(--surface))`, border: `1px solid ${prio[1]}` }}>{prio[0]}</span>}
           </div>
           {parent && onOpenLog && <button type="button" className="mb-1 text-xs text-accent hover:underline" onClick={() => onOpenLog(parent)}>↳ งานย่อยของ “{parent.title}”</button>}
-          <h3 className="text-xl leading-snug font-bold break-words">{log.title}</h3>
-          <p className="mt-1 text-sm text-muted">{MOOD[log.status] ?? ""}</p>
-        </div>
-
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          <Tile icon={<CalendarDays size={18} />} label="วันที่" tint="var(--brand)">{fmtLong(log.date)}</Tile>
-          <Tile icon={<Clock size={18} />} label="เวลาที่ใช้" tint="var(--info)">
-            {log.minutes ? fmtMinutes(log.minutes) : <span className="font-normal text-muted">ไม่ได้บันทึกเวลา</span>}
-          </Tile>
-          <Tile icon={<Layers size={18} />} label="งวดที่เกี่ยวข้อง" tint="var(--amber)">
-            {cycle ? cycle.label : <span className="font-normal text-muted">ไม่ผูกกับงวด</span>}
-          </Tile>
-          <Tile icon={<Link2 size={18} />} label="อ้างอิง" tint="var(--ok)">
-            {log.ref ? (
-              <span className="flex items-center gap-1.5">
-                {isUrl ? <a href={log.ref.trim()} target="_blank" rel="noreferrer" className="min-w-0 break-all">{log.ref}</a> : <span className="min-w-0 break-all font-mono text-sm">{log.ref}</span>}
-                <button type="button" className="btn btn-ghost btn-sm !px-1.5" onClick={copyRef} aria-label="คัดลอกอ้างอิง"><Copy size={14} /></button>
-              </span>
-            ) : (
-              <span className="font-normal text-muted">ไม่มี</span>
-            )}
-          </Tile>
-        </div>
-
-        <div className="rounded-2xl border border-dashed border-line-2 px-4 py-3">
-          <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-muted"><StickyNote size={14} /> รายละเอียด</div>
-          {log.detail ? <p className="text-[.95rem] leading-relaxed whitespace-pre-wrap">{log.detail}</p> : <p className="text-sm text-muted">ยังไม่มีรายละเอียด กด “แก้ไข” เพื่อเพิ่มได้</p>}
-        </div>
-
-        {!log.parentId && onOpenLog && (
-          <div className="rounded-2xl border border-line px-4 py-3">
-            <div className="mb-1 text-xs font-semibold text-muted">งานย่อย</div>
-            <Subtasks parent={log} kids={kids} onOpen={onOpenLog} />
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <h3 className="min-w-0 flex-1 basis-72 text-xl sm:text-[1.4rem] leading-snug font-bold break-words">{log.title}</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <select className="input !w-auto !py-2 text-sm" aria-label="สถานะงาน" value={log.status} disabled={pending} onChange={e => changeStatus(e.target.value)}>
+                {workStatusFor(log.status).map(status => <option key={status} value={status}>{LOG_STATUS[status][0]}</option>)}
+              </select>
+              <button type="button" className="btn btn-primary" onClick={onEdit}><Pencil size={15} /> แก้ไข</button>
+            </div>
           </div>
-        )}
+        </header>
 
-        <AttachmentGallery type="log" ownerId={log.id} />
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="min-w-0 space-y-4">
+            <LogProgress log={log} linkedWith={linkedWith} />
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
-          <span className="text-xs text-muted">
-            จดไว้เมื่อ {new Date(log.createdAt).toLocaleString("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
-          </span>
-          <div className="flex flex-wrap gap-2">
-            {log.status !== "done" && (
-              <button type="button" className="btn" onClick={markDone} disabled={pending}><Check size={16} /> ทำเสร็จแล้ว</button>
+            <section className="rounded-2xl border border-line px-5 py-4">
+              <h4 className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink"><StickyNote size={16} /> รายละเอียด</h4>
+              {log.detail ? <p className="text-[.95rem] leading-relaxed whitespace-pre-wrap break-words">{log.detail}</p> : <p className="text-sm text-muted">ยังไม่มีรายละเอียด กด “แก้ไข” เพื่อเพิ่มได้</p>}
+            </section>
+
+            {!log.parentId && onOpenLog && (
+              <section className="rounded-2xl border border-line px-5 py-4">
+                <h4 className="mb-3 font-semibold text-sm text-ink">งานย่อย</h4>
+                <Subtasks parent={log} kids={kids} onOpen={onOpenLog} />
+              </section>
             )}
-            <button type="button" className="btn" onClick={onClose}>ปิด</button>
-            <button type="button" className="btn btn-primary" onClick={onEdit}><Pencil size={15} /> แก้ไข</button>
+
+            <AttachmentGallery type="log" ownerId={log.id} />
           </div>
+
+          <aside className="min-w-0 rounded-2xl border border-line px-4 py-4">
+            <h4 className="mb-1 text-sm font-semibold text-ink">ข้อมูลงาน</h4>
+            <div className="divide-y divide-line">
+              <InfoRow icon={<Users size={17} />} label="เจ้าของงาน"><OwnerList owners={log.owners} people={people} /></InfoRow>
+              <InfoRow icon={<FolderKanban size={17} />} label="Project">{log.project || <span className="text-muted">ไม่ระบุ</span>}</InfoRow>
+              <InfoRow icon={<Layers size={17} />} label="หมวด">{cat?.name ?? (log.area || <span className="text-muted">ไม่ระบุ</span>)}</InfoRow>
+              <InfoRow icon={<Flame size={17} />} label="ความสำคัญ">{prio ? prio[0] : <span className="text-muted">ไม่ระบุ</span>}</InfoRow>
+              <InfoRow icon={<CalendarDays size={17} />} label="วันที่เริ่ม">{fmtFull(log.date)}</InfoRow>
+              <InfoRow icon={<Flag size={17} />} label="Target date">
+                {log.targetDate ? <div className="flex flex-wrap items-center gap-2">
+                  <span>{fmtFull(log.targetDate)}</span>
+                  {dueLabel && <span className={`pill ${dueDays! < 0 ? "pill-bad" : dueDays === 0 ? "pill-warn" : "pill-info"}`}>{dueLabel}</span>}
+                </div> : <span className="text-muted">ไม่ระบุ</span>}
+              </InfoRow>
+              <InfoRow icon={<Check size={17} />} label="Date done">{log.doneDate ? fmtFull(log.doneDate) : <span className="text-muted">ยังไม่เสร็จ</span>}</InfoRow>
+              <InfoRow icon={<Clock size={17} />} label="เวลาที่ใช้">{log.minutes ? fmtMinutes(log.minutes) : <span className="text-muted">ไม่ได้บันทึกเวลา</span>}</InfoRow>
+              <InfoRow icon={<Layers size={17} />} label="งวดที่เกี่ยวข้อง">{cycle ? cycle.label : <span className="text-muted">ไม่ผูกกับงวด</span>}</InfoRow>
+              <InfoRow icon={<Link2 size={17} />} label="อ้างอิง">
+                {log.ref ? <div className="flex items-start gap-1.5">
+                  {isUrl ? <a href={log.ref.trim()} target="_blank" rel="noreferrer" className="min-w-0 break-all hover:underline">{log.ref}</a> : <span className="min-w-0 break-all font-mono text-xs">{log.ref}</span>}
+                  <button type="button" className="btn btn-ghost btn-sm !px-1.5" onClick={copyRef} aria-label="คัดลอกอ้างอิง"><Copy size={14} /></button>
+                </div> : <span className="text-muted">ไม่มี</span>}
+              </InfoRow>
+            </div>
+          </aside>
         </div>
+
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+          <span className="text-xs text-muted">จดไว้เมื่อ {new Date(log.createdAt).toLocaleString("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+          <button type="button" className="btn" onClick={onClose}>ปิด</button>
+        </footer>
       </div>
     </Modal>
   );

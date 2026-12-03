@@ -3,14 +3,28 @@
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { current, enter, requireAdmin } from "@/lib/auth";
+import { resyncShared } from "@/lib/share-sync";
+import { joinCycle, leaveCycle, pushAll } from "@/lib/cycle-group";
+import { leaveTask, linkTask, pushAllTasks, relinkTask } from "@/lib/task-group";
 import { db, getProject, listCycleReviews, listCycles, listLogs, listProjects, listTemplate, listTopics, listWorkCategories, purgeAttachments, tx } from "@/lib/db";
 import { listCommits, scanRepos } from "@/lib/git";
 import { folderActivity, uploadActivity, type DayActivity } from "@/lib/folder";
 import { fileDiff } from "@/lib/gitchanges";
 import { addDays, isDate, today } from "@/lib/dates";
-import { ITEM_STATUS, LOG_STATUS, LOG_TYPES, TOPIC_STATUS, type Commit, type ItemStatus, type LogStatus, type LogType, type TopicStatus } from "@/lib/types";
+import { ITEM_STATUS, LOG_STATUS, LOG_TYPES, PROJECT_COLORS, PRIORITY, TOPIC_STATUS, type Commit, type ItemStatus, type LogStatus, type LogType, type TopicStatus } from "@/lib/types";
 
-const refresh = () => revalidatePath("/", "layout");
+const refresh = () => {
+  const context = current();
+  if (context && !context.viewing) {
+    const affected = new Set([context.me.id]);
+    try { for (const id of pushAll(context.me.id)) affected.add(id); } catch (error) { console.error("cycle sync", error); }
+    try { for (const id of pushAllTasks(context.me.id)) affected.add(id); } catch (error) { console.error("task sync", error); }
+    for (const id of affected) {
+      try { resyncShared(id); } catch (error) { console.error("board sync", error); }
+    }
+  }
+  revalidatePath("/", "layout");
+};
 const str = (v: unknown, max = 5000) => String(v ?? "").trim().slice(0, max);
 const date = (v: unknown) => (isDate(String(v ?? "")) ? String(v) : "");
 const idOrNull = (v: unknown) => (v == null || v === "" ? null : Number(v));
@@ -56,19 +70,26 @@ export interface WorkInput {
   date: string;
   title: string;
   categoryId: number | null;
+  categoryName?: string;
   status: string;
   minutes: number | null;
   cycleId: number | null;
   parentId?: number | null; // make this a subtask of that big task
   detail: string;
   ref: string;
+  targetDate?: string;
+  doneDate?: string;
+  project?: string;
+  owners?: string;
+  priority?: string;
+  progressText?: string;
+  progressDate?: string;
 }
 
 export async function saveWork(input: WorkInput): Promise<number> {
-  enter(await cookies(), true);
+  const { me } = enter(await cookies(), true);
   const title = str(input.title, 300);
   if (!title) throw new Error("ต้องใส่ว่าทำอะไร");
-  const cat = idOrNull(input.categoryId) ? (db.prepare("SELECT id, name FROM work_categories WHERE id=?").get(Number(input.categoryId)) as { id: number; name: string } | undefined) : undefined;
   const mins = Number(input.minutes);
   const parentId = idOrNull(input.parentId);
   if (parentId) {
@@ -76,20 +97,52 @@ export async function saveWork(input: WorkInput): Promise<number> {
     if (!p || p.project_id != null || p.parent_id != null || parentId === input.id) throw new Error("เลือกงานใหญ่ไม่ถูกต้อง (งานย่อยทำได้ชั้นเดียว)");
     if (input.id && db.prepare("SELECT 1 FROM logs WHERE parent_id=?").get(input.id)) throw new Error("งานนี้มีงานย่อยอยู่แล้ว จึงเป็นงานย่อยของงานอื่นไม่ได้");
   }
-  const vals = [
-    date(input.date) || today(), cat?.name ?? "", title, str(input.detail), pick<LogStatus>(input.status, LOG_STATUS, "done"), str(input.ref, 300),
-    cat?.id ?? null, Number.isFinite(mins) && mins > 0 ? Math.round(mins) : null, idOrNull(input.cycleId), parentId,
-  ] as const;
+  const status = pick<LogStatus>(input.status, LOG_STATUS, "done");
+  const day = date(input.date) || today();
+  // a finished piece of work has a finish day: the one given, else the day it was done
+  const doneDate = status === "done" ? date(input.doneDate) || day : date(input.doneDate);
   const now = Date.now();
-  if (input.id) {
-    db.prepare("UPDATE logs SET date=?, area=?, title=?, detail=?, status=?, ref=?, category_id=?, minutes=?, cycle_id=?, parent_id=?, updated_at=? WHERE id=? AND project_id IS NULL")
-      .run(...vals, now, input.id);
-  } else {
-    db.prepare("INSERT INTO logs (date, project_id, area, type, title, detail, status, ref, category_id, minutes, cycle_id, parent_id, created_at, updated_at) VALUES (?,NULL,?, 'other', ?,?,?,?,?,?,?,?,?,?)")
-      .run(...vals, now, now);
-  }
+  const previous = input.id ? db.prepare("SELECT owners FROM logs WHERE id=? AND project_id IS NULL").get(input.id) as { owners: string } | undefined : undefined;
+  const savedId = tx(() => {
+    let cat = idOrNull(input.categoryId) ? db.prepare("SELECT id, name FROM work_categories WHERE id=?").get(Number(input.categoryId)) as { id: number; name: string } | undefined : undefined;
+    if (input.categoryName !== undefined) {
+      const name = str(input.categoryName, 60);
+      cat = name ? db.prepare("SELECT id, name FROM work_categories WHERE lower(name)=lower(?)").get(name) as { id: number; name: string } | undefined : undefined;
+      if (name && !cat) {
+        const sort = Number((db.prepare("SELECT COALESCE(MAX(sort),-1)+1 AS n FROM work_categories").get() as { n: number }).n);
+        const color = PROJECT_COLORS[sort % PROJECT_COLORS.length][0];
+        const id = Number(db.prepare("INSERT INTO work_categories (name,color,sort) VALUES (?,?,?)").run(name,color,sort).lastInsertRowid);
+        cat = { id, name };
+      }
+    }
+    const vals = [
+      day, cat?.name ?? "", title, str(input.detail), status, str(input.ref, 300),
+      cat?.id ?? null, Number.isFinite(mins) && mins > 0 ? Math.round(mins) : null, idOrNull(input.cycleId), parentId,
+      date(input.targetDate), doneDate, str(input.project, 200), str(input.owners, 200),
+      input.priority && input.priority in PRIORITY ? input.priority : "",
+    ] as const;
+
+    if (input.id) {
+      const updated = db.prepare("UPDATE logs SET date=?, area=?, title=?, detail=?, status=?, ref=?, category_id=?, minutes=?, cycle_id=?, parent_id=?, target_date=?, done_date=?, proj=?, owners=?, priority=?, updated_at=? WHERE id=? AND project_id IS NULL")
+        .run(...vals, now, input.id);
+      if (!updated.changes) throw new Error("ไม่พบงานที่ต้องการแก้ไข");
+    } else {
+      db.prepare("INSERT INTO logs (date, project_id, area, type, title, detail, status, ref, category_id, minutes, cycle_id, parent_id, target_date, done_date, proj, owners, priority, created_at, updated_at) VALUES (?,NULL,?, 'other', ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(...vals, now, now);
+    }
+    const id = input.id ?? (db.prepare("SELECT last_insert_rowid() AS id").get() as { id: number }).id;
+    const progress = str(input.progressText, 2000);
+    if (progress) {
+      db.prepare("INSERT INTO log_updates (log_id, at, text) VALUES (?,?,?)").run(id, date(input.progressDate) || today(), progress);
+    }
+    return id;
+  });
+  try {
+    if (previous && previous.owners !== str(input.owners, 200)) relinkTask(me.id, savedId);
+    else linkTask(me.id, savedId);
+  } catch { /* linking owners is a side effect: never fail the save */ }
   refresh();
-  return input.id ?? (db.prepare("SELECT last_insert_rowid() AS id").get() as { id: number }).id;
+  return savedId;
 }
 
 /** Create or edit a category; returns its id. A new name that already exists returns the existing one. */
@@ -108,7 +161,7 @@ export async function saveCategory(input: { id?: number; name: string; color: st
     }
     if (id) {
       db.prepare("UPDATE work_categories SET name=?, color=? WHERE id=?").run(name, color, id);
-      db.prepare("UPDATE logs SET area=? WHERE category_id=?").run(name, id); // keep the name shown on older entries in step
+      db.prepare("UPDATE logs SET area=?, updated_at=? WHERE category_id=? AND area<>?").run(name, Date.now(), id, name); // keep the name shown on older entries in step
     } else {
       const n = (db.prepare("SELECT COALESCE(MAX(sort), -1) + 1 AS n FROM work_categories").get() as { n: number }).n;
       id = Number(db.prepare("INSERT INTO work_categories (name, color, sort) VALUES (?,?,?)").run(name, color, n).lastInsertRowid);
@@ -130,7 +183,35 @@ export async function deleteCategory(id: number) {
 
 export async function setLogStatus(id: number, status: string) {
   enter(await cookies(), true);
-  db.prepare("UPDATE logs SET status=?, updated_at=? WHERE id=?").run(pick<LogStatus>(status, LOG_STATUS, "done"), Date.now(), id);
+  const st = pick<LogStatus>(status, LOG_STATUS, "done");
+  db.prepare("UPDATE logs SET status=?, done_date=CASE WHEN ?='done' AND done_date='' THEN ? WHEN ?<>'done' THEN '' ELSE done_date END, updated_at=? WHERE id=?").run(st, st, today(), st, Date.now(), id);
+  refresh();
+}
+
+/** Add one dated line of progress to a piece of work (the date defaults to today). */
+export async function addLogUpdate(logId: number, at: string, text: string) {
+  enter(await cookies(), true);
+  const t = str(text, 2000);
+  if (!t) throw new Error("ใส่ความคืบหน้าก่อน");
+  if (!db.prepare("SELECT 1 FROM logs WHERE id=?").get(logId)) throw new Error("ไม่พบงานนี้");
+  db.prepare("INSERT INTO log_updates (log_id, at, text) VALUES (?,?,?)").run(logId, date(at) || today(), t);
+  db.prepare("UPDATE logs SET updated_at=? WHERE id=?").run(Date.now(), logId);
+  refresh();
+}
+
+export async function editLogUpdate(id: number, at: string, text: string) {
+  enter(await cookies(), true);
+  const t = str(text, 2000);
+  if (!t) throw new Error("ใส่ความคืบหน้าก่อน");
+  db.prepare("UPDATE log_updates SET at=?, text=? WHERE id=?").run(date(at) || today(), t, id);
+  db.prepare("UPDATE logs SET updated_at=? WHERE id=(SELECT log_id FROM log_updates WHERE id=?)").run(Date.now(), id);
+  refresh();
+}
+
+export async function deleteLogUpdate(id: number) {
+  enter(await cookies(), true);
+  db.prepare("UPDATE logs SET updated_at=? WHERE id=(SELECT log_id FROM log_updates WHERE id=?)").run(Date.now(), id);
+  db.prepare("DELETE FROM log_updates WHERE id=?").run(id);
   refresh();
 }
 
@@ -151,7 +232,8 @@ export async function addSubtask(parentId: number, title: string): Promise<numbe
 }
 
 export async function deleteLog(id: number) {
-  enter(await cookies(), true);
+  const { me } = enter(await cookies(), true);
+  try { leaveTask(me.id, id); } catch { /* the others keep their copies */ }
   // a big task takes its subtasks with it
   const kids = (db.prepare("SELECT id FROM logs WHERE parent_id=?").all(id) as { id: number }[]).map((r) => r.id);
   purgeAttachments("log", [id, ...kids]);
@@ -453,6 +535,20 @@ export async function saveCycle(input: CycleInput) {
   return id!;
 }
 
+/** Join a teammate's cycle: a copy of it as it is now, then kept in step. Returns the new cycle's id. */
+export async function joinTeamCycle(ownerId: number, cycleId: number) {
+  const { me } = enter(await cookies(), true);
+  const id = joinCycle(me.id, Number(ownerId), Number(cycleId));
+  refresh();
+  return id;
+}
+
+export async function leaveSharedCycle(cycleId: number) {
+  const { me } = enter(await cookies(), true);
+  leaveCycle(me.id, Number(cycleId));
+  refresh();
+}
+
 export async function applyTemplate(cycleId: number) {
   enter(await cookies(), true);
   if (!db.prepare("SELECT 1 FROM cycles WHERE id=?").get(cycleId)) throw new Error("ไม่พบงวด");
@@ -461,7 +557,8 @@ export async function applyTemplate(cycleId: number) {
 }
 
 export async function deleteCycle(id: number) {
-  enter(await cookies(), true);
+  const { me } = enter(await cookies(), true);
+  leaveCycle(me.id, id); // a cycle worked together is left first; teammates keep theirs
   const own = (db.prepare("SELECT id FROM notes WHERE cycle_id=? AND kind='remind'").all(id) as { id: number }[]).map((r) => r.id);
   purgeAttachments("note", own);
   if (own.length) db.prepare("DELETE FROM notes WHERE id IN (" + own.map(() => "?").join(",") + ")").run(...own);

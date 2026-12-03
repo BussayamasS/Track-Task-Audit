@@ -68,7 +68,7 @@ function Thumb({ src, name, onOpen, onRemove, confirming }: { src: string; name:
       {onRemove && (
         <button
           type="button" onClick={onRemove} aria-label={confirming ? "ยืนยันลบรูป" : "ลบรูป " + name}
-          className={`absolute top-1 right-1 grid h-6 place-items-center rounded-full px-1.5 text-xs font-semibold shadow ${confirming ? "bg-bad text-white" : "bg-surface/90 text-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}`}
+          className={`absolute top-1 right-1 grid h-6 place-items-center rounded-full px-1.5 text-xs font-semibold shadow ${confirming ? "bg-bad text-[var(--bad-on)]" : "bg-surface/90 text-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}`}
         >
           {confirming ? "ลบ?" : <X size={13} />}
         </button>

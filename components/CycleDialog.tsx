@@ -2,12 +2,13 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { applyTemplate, deleteCycle, saveCycle } from "@/app/actions";
+import { applyTemplate, deleteCycle, joinTeamCycle, leaveSharedCycle, saveCycle } from "@/app/actions";
+import type { TeamCycle } from "@/lib/cycle-group";
 import { monthLabel, prevMonth, today } from "@/lib/dates";
 import type { Cycle, CycleKind, TemplateItem } from "@/lib/types";
 import { Field, FormFoot, Modal, Row, toast, toastError } from "./ui";
 
-export function CycleDialog({ cycle, kinds, template, onClose }: { cycle?: Cycle | null; kinds: CycleKind[]; template: TemplateItem[]; onClose: () => void }) {
+export function CycleDialog({ cycle, kinds, template, teamCycles = [], sharedWith = [], onClose }: { cycle?: Cycle | null; kinds: CycleKind[]; template: TemplateItem[]; teamCycles?: TeamCycle[]; sharedWith?: { id: number; name: string }[]; onClose: () => void }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   // A cycle is named after the month of the data it checks (November) and is worked early the month after (December).
@@ -56,6 +57,32 @@ export function CycleDialog({ cycle, kinds, template, onClose }: { cycle?: Cycle
       router.refresh();
       onClose();
     });
+  const [join, setJoin] = useState("");
+  const joinNow = () => {
+    const [o, c] = join.split(":").map(Number);
+    if (!o || !c) return;
+    start(async () => {
+      try {
+        await joinTeamCycle(o, c);
+        toast("เข้าร่วมงวดแล้ว รายการตรวจจะอัปเดตตามกัน");
+        router.refresh();
+        onClose();
+      } catch (err) {
+        toastError(err);
+      }
+    });
+  };
+  const leave = () =>
+    start(async () => {
+      try {
+        await leaveSharedCycle(cycle!.id);
+        toast("ออกจากงวดร่วมแล้ว (ยังเก็บงวดนี้ไว้ในของคุณ)");
+        router.refresh();
+        onClose();
+      } catch (err) {
+        toastError(err);
+      }
+    });
   const addMissing = () =>
     start(async () => {
       try {
@@ -69,6 +96,26 @@ export function CycleDialog({ cycle, kinds, template, onClose }: { cycle?: Cycle
 
   return (
     <Modal title={cycle ? "แก้ไขงวด" : "งวดใหม่"} onClose={onClose}>
+      {!cycle && teamCycles.length > 0 && (
+        <div className="mx-5 mt-4 flex flex-col gap-2 rounded-xl border border-line bg-surface-2 px-3.5 py-3 text-sm">
+          <span className="font-semibold text-ink">ทำงวดเดียวกับเพื่อนร่วมทีม</span>
+          <span className="text-muted">เลือกงวดที่เพื่อนสร้างไว้ จะได้รายการตรวจชุดเดียวกัน ตามที่เพื่อนทำไว้ตอนนี้ แล้วใครแก้อะไร อีกคนก็เห็นตาม</span>
+          <div className="flex flex-wrap gap-2">
+            <select className="input min-w-0 flex-1" value={join} onChange={(e) => setJoin(e.target.value)} aria-label="งวดของเพื่อนร่วมทีม">
+              <option value="">— เลือกงวด —</option>
+              {teamCycles.map((t) => <option key={t.ownerId + ":" + t.cycleId} value={t.ownerId + ":" + t.cycleId}>{t.label} · {t.ownerName} · เสร็จ {t.done}/{t.total}</option>)}
+            </select>
+            <button type="button" className="btn btn-primary" disabled={pending || !join} onClick={joinNow}>เข้าร่วม</button>
+          </div>
+          <span className="text-xs text-muted">หรือสร้างงวดของคุณเองด้านล่างตามปกติ</span>
+        </div>
+      )}
+      {cycle && sharedWith.length > 0 && (
+        <div className="mx-5 mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface-2 px-3.5 py-3 text-sm">
+          <span>ทำร่วมกับ <b className="text-ink">{sharedWith.map((p) => p.name).join(", ")}</b> <span className="text-muted">รายการตรวจอัปเดตตามกัน</span></span>
+          <button type="button" className="btn btn-sm" disabled={pending} onClick={() => { if (window.confirm("ออกจากงวดร่วม? งวดนี้ยังอยู่ในของคุณ แต่จะไม่อัปเดตตามเพื่อนอีก")) leave(); }}>ออกจากงวดร่วม</button>
+        </div>
+      )}
       <form onSubmit={submit} className="flex flex-col gap-3 px-5 py-4" autoComplete="off">
         {kinds.length > 1 && (
           <Field label="ประเภทงวด" htmlFor="c_kind">

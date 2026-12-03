@@ -1,16 +1,17 @@
+import { allCategoryNames, allWorkProjectNames, allWorkOwnerNames } from "@/lib/progress";
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, Prompt } from "next/font/google";
 import { cookies } from "next/headers";
-import { softEnter } from "@/lib/auth";
+import { softEnter, listUsers } from "@/lib/auth";
 import { Shell } from "@/components/Shell";
 import { listCycles, listTopics, listWorkCategories } from "@/lib/db";
 import { today } from "@/lib/dates";
+import { getWallpaper } from "@/lib/wallpaper";
+import { getAppearance } from "@/lib/appearance-store";
+import { appearanceStyle } from "@/lib/appearance";
+import type { CSSProperties } from "react";
 import "./globals.css";
 
 export const dynamic = "force-dynamic";
-
-const body = Prompt({ weight: ["400", "500", "600", "700"], subsets: ["thai", "latin"], variable: "--f-body", display: "swap" });
-const mono = IBM_Plex_Mono({ weight: ["400", "500"], subsets: ["latin"], variable: "--f-mono", display: "swap" });
 
 export const metadata: Metadata = { title: "Track Task", description: "บันทึกงานประจำวัน หัวข้อที่คุยกับฝ่ายอื่น ความคืบหน้าโปรเจกต์เว็บ และงวดงานตรวจสอบรายเดือน" };
 
@@ -19,16 +20,19 @@ const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("tt-theme");if(
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const ctx = softEnter(await cookies()); // null on the login page: no shell there
+  const wallpaper = ctx ? getWallpaper(ctx.me.id) : null;
+  const appearance = ctx ? getAppearance(ctx.me.id) : null;
+  const wallpaperStyle = wallpaper ? { "--custom-wallpaper": `url("/api/wallpaper?v=${wallpaper.updatedAt}")`, "--wallpaper-opacity": wallpaper.opacity / 100, "--wallpaper-blur": `${wallpaper.blur}px` } as CSSProperties : undefined;
   const t = today();
   const due = !ctx ? 0 : listTopics().filter((x) => (x.status === "open" || x.status === "waiting") && x.followUp && x.followUp <= t).length;
   return (
-    <html lang="th" className={`${body.variable} ${mono.variable}`} suppressHydrationWarning>
+    <html lang="th" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body>
+      <body data-wallpaper={wallpaper ? "custom" : undefined} data-appearance={appearance ? "custom" : undefined} style={{ ...wallpaperStyle, ...(appearance ? appearanceStyle(appearance) : {}) }}>
         {ctx ? (
-          <Shell me={ctx.me} viewing={ctx.viewing} categories={listWorkCategories()} cycles={listCycles()} dueCount={due}>{children}</Shell>
+          <Shell projectOptions={allWorkProjectNames()} categoryOptions={allCategoryNames()} ownerOptions={allWorkOwnerNames()} people={listUsers().map(({ id, name, username, emoji, avatarVer }) => ({ id, name, username, emoji, avatarVer }))} me={ctx.me} viewing={ctx.viewing} categories={listWorkCategories()} cycles={listCycles()} dueCount={due}>{children}</Shell>
         ) : (
           children
         )}

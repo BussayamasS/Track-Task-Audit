@@ -1,8 +1,10 @@
 "use client";
 
+import { sameOption, splitOwners, uniqueOptions } from "@/lib/work-options";
+import { LOG_STATUS, PRIORITY } from "@/lib/types";
 import { useMemo, useState } from "react";
 import { CategoryShare, CategoryWeeklyChart } from "@/components/Charts";
-import { WorkDetail } from "@/components/WorkDetail";
+import { WorkDetail, type WorkPerson } from "@/components/WorkDetail";
 import { WorkDialog } from "@/components/WorkDialog";
 import { ReportDialog } from "@/components/ReportDialog";
 import { LogRow, fmtMinutes } from "@/components/items";
@@ -14,10 +16,14 @@ import type { Cycle, CycleReview, Log, Note, Project, Topic, WorkCategory } from
 const RANGES: [string, string][] = [["7", "7 วัน"], ["30", "30 วัน"], ["90", "3 เดือน"], ["all", "ทั้งหมด"]];
 type Dialog = { kind: "log"; log?: Log } | { kind: "view"; log: Log } | { kind: "report" } | null;
 
-export function LogView({ projects, logs, topics, categories, cycles, reviews, notes }: { projects: Project[]; logs: Log[]; topics: Topic[]; categories: WorkCategory[]; cycles: Cycle[]; reviews: CycleReview[]; notes: Note[] }) {
+export function LogView({ linked = {}, people, projectOptions, categoryOptions, ownerOptions, defaultOwner, projects, logs, topics, categories, cycles, reviews, notes }: { people: WorkPerson[]; projectOptions: string[]; categoryOptions: string[]; ownerOptions: string[]; defaultOwner: string; linked?: Record<number, string[]>; projects: Project[]; logs: Log[]; topics: Topic[]; categories: WorkCategory[]; cycles: Cycle[]; reviews: CycleReview[]; notes: Note[] }) {
   const [dlg, setDlg] = useState<Dialog>(null);
   const [q, setQ] = useState("");
   const [pid, setPid] = useState("all");
+  const [projectFilter, setProjectFilter] = useState("");
+  const [ownerFilter, setOwnerFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [priorityFilter, setPriorityFilter] = useState("");
   const [range, setRange] = useState("30");
   const [charts, setCharts] = useState(true);
   const t = today();
@@ -27,16 +33,20 @@ export function LogView({ projects, logs, topics, categories, cycles, reviews, n
 
   const days = useMemo(() => {
     let ls = logs;
-    if (pid !== "all") ls = ls.filter((l) => l.area === pid);
+    if (pid !== "all") ls = ls.filter(l => sameOption(l.area, pid));
+    if (projectFilter) ls = ls.filter(l => sameOption(l.project, projectFilter));
+    if (ownerFilter) ls = ls.filter(l => splitOwners(l.owners).some(name => sameOption(name, ownerFilter)));
+    if (statusFilter) ls = ls.filter(l => l.status === statusFilter);
+    if (priorityFilter) ls = ls.filter(l => l.priority === priorityFilter);
     if (range !== "all") ls = ls.filter((l) => l.date >= addDays(t, -Number(range) + 1));
     if (q) {
       const s = q.toLowerCase();
-      ls = ls.filter((l) => [l.title, l.detail, l.area, l.ref].join(" ").toLowerCase().includes(s));
+      ls = ls.filter((l) => [l.title, l.detail, l.area, l.ref, l.project, l.owners].join(" ").toLowerCase().includes(s));
     }
     const m = new Map<string, Log[]>();
     ls.forEach((l) => m.set(l.date, [...(m.get(l.date) ?? []), l]));
     return [...m.entries()];
-  }, [logs, pid, range, q, t]);
+  }, [logs, pid, range, q, t, projectFilter, ownerFilter, statusFilter, priorityFilter]);
 
   return (
     <>
@@ -70,7 +80,23 @@ export function LogView({ projects, logs, topics, categories, cycles, reviews, n
         <input className="input min-w-0 flex-[1_1_220px]" type="search" placeholder="ค้นหา ชื่องาน รายละเอียด อ้างอิง" value={q} onChange={(e) => setQ(e.target.value)} aria-label="ค้นหา" />
         <select className="input w-auto" value={pid} onChange={(e) => setPid(e.target.value)} aria-label="หมวดงาน">
           <option value="all">ทุกหมวดงาน</option>
-          {uniq([...categories.map((c) => c.name), ...logs.map((l) => l.area)]).map((a) => <option key={a} value={a}>{a}</option>)}
+          {uniqueOptions([...categories.map((c) => c.name), ...logs.map((l) => l.area)]).map((a) => <option key={a} value={a}>{a}</option>)}
+        </select>
+        <select className="input !w-auto max-w-64" value={projectFilter} onChange={e => setProjectFilter(e.target.value)} aria-label="กรองตาม Project">
+          <option value="">ทุก Project</option>
+          {uniqueOptions(logs.map(l => l.project)).map(name => <option key={name} value={name}>{name}</option>)}
+        </select>
+        <select className="input !w-auto max-w-56" value={ownerFilter} onChange={e => setOwnerFilter(e.target.value)} aria-label="กรองตามเจ้าของ">
+          <option value="">ทุกเจ้าของ</option>
+          {uniqueOptions(logs.flatMap(l => splitOwners(l.owners))).map(name => <option key={name} value={name}>{name}</option>)}
+        </select>
+        <select className="input !w-auto" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} aria-label="กรองตามสถานะ">
+          <option value="">ทุกสถานะ</option>
+          {Object.entries(LOG_STATUS).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+        <select className="input !w-auto" value={priorityFilter} onChange={e => setPriorityFilter(e.target.value)} aria-label="กรองตามความสำคัญ">
+          <option value="">ทุกความสำคัญ</option>
+          {Object.entries(PRIORITY).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
         </select>
         <div className="seg">
           {RANGES.map(([k, l]) => <button key={k} aria-pressed={range === k} onClick={() => setRange(k)}>{l}</button>)}
@@ -96,8 +122,8 @@ export function LogView({ projects, logs, topics, categories, cycles, reviews, n
         )}
       </section>
 
-      {dlg?.kind === "view" && <WorkDetail log={dlg.log} categories={categories} cycles={cycles} kids={kidsOf(dlg.log.id)} parent={dlg.log.parentId ? byId.get(dlg.log.parentId) : undefined} onOpenLog={(log) => setDlg({ kind: "view", log })} onEdit={() => setDlg({ kind: "log", log: dlg.log })} onClose={() => setDlg(null)} />}
-      {dlg?.kind === "log" && <WorkDialog log={dlg.log} categories={categories} cycles={cycles} parents={logs.filter((x) => x.parentId == null && x.id !== dlg.log?.id)} hasKids={!!dlg.log && kidsOf(dlg.log.id).length > 0} onClose={() => setDlg(null)} />}
+      {dlg?.kind === "view" && <WorkDetail people={people} linkedWith={linked[dlg.log.id]} log={byId.get(dlg.log.id) ?? dlg.log} categories={categories} cycles={cycles} kids={kidsOf(dlg.log.id)} parent={dlg.log.parentId ? byId.get(dlg.log.parentId) : undefined} onOpenLog={(log) => setDlg({ kind: "view", log })} onEdit={() => setDlg({ kind: "log", log: dlg.log })} onClose={() => setDlg(null)} />}
+      {dlg?.kind === "log" && <WorkDialog defaultOwner={defaultOwner} people={people} projectOptions={projectOptions} categoryOptions={categoryOptions} ownerOptions={ownerOptions} log={dlg.log} categories={categories} cycles={cycles} parents={logs.filter((x) => x.parentId == null && x.id !== dlg.log?.id)} hasKids={!!dlg.log && kidsOf(dlg.log.id).length > 0} onClose={() => setDlg(null)} />}
       {dlg?.kind === "report" && <ReportDialog logs={logs} topics={topics} projects={projects} onClose={() => setDlg(null)} />}
     </>
   );

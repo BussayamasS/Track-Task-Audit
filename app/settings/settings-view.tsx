@@ -8,6 +8,10 @@ import { today } from "@/lib/dates";
 import { PROJECT_COLORS, type CycleKind, type Project, type TemplateItem, type WorkCategory } from "@/lib/types";
 import { TemplateEditor } from "@/components/TemplateEditor";
 import { CategoryEditor } from "@/components/CategoryEditor";
+import { WallpaperSettings } from "@/components/WallpaperSettings";
+import type { WallpaperSettings as Wallpaper } from "@/lib/wallpaper";
+import { AppearanceSettings } from "@/components/AppearanceSettings";
+import type { Appearance } from "@/lib/appearance";
 
 function ProjectDialog({ project, onClose }: { project?: Project; onClose: () => void }) {
   const router = useRouter();
@@ -81,7 +85,7 @@ function ProjectDialog({ project, onClose }: { project?: Project; onClose: () =>
   );
 }
 
-export function SettingsView({ projects, template, kinds, counts, dbPath, categories, catCounts }: { projects: Project[]; template: TemplateItem[]; kinds: CycleKind[]; counts: Record<number, number>; dbPath: string; categories: WorkCategory[]; catCounts: Record<number, number> }) {
+export function SettingsView({ appearance, wallpaper, projects, template, kinds, counts, dbPath, categories, catCounts }: { appearance: Appearance | null; wallpaper: Wallpaper | null; projects: Project[]; template: TemplateItem[]; kinds: CycleKind[]; counts: Record<number, number>; dbPath: string; categories: WorkCategory[]; catCounts: Record<number, number> }) {
   const [dlg, setDlg] = useState<{ project?: Project } | null>(null);
   const download = async () => {
     try {
@@ -99,6 +103,8 @@ export function SettingsView({ projects, template, kinds, counts, dbPath, catego
   return (
     <>
       <PageHead title="ตั้งค่า" sub="โปรเจกต์เว็บ หมวดงานทั่วไป แม่แบบขั้นตอนของงวดงาน และการสำรองข้อมูล" />
+      <AppearanceSettings initial={appearance} wallpaper={wallpaper} />
+      <WallpaperSettings initial={wallpaper} />
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <section className="panel">
           <header className="mb-3 flex items-center justify-between gap-2">

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { CycleDialog } from "@/components/CycleDialog";
-import { WorkDetail } from "@/components/WorkDetail";
+import { WorkDetail, type WorkPerson } from "@/components/WorkDetail";
 import { Subtasks, subtaskStats } from "@/components/Subtasks";
 import { WorkDialog } from "@/components/WorkDialog";
 import { TopicPopup } from "@/components/TopicDetail";
@@ -30,7 +30,7 @@ function Stat({ icon, tone, value, label }: { icon: React.ReactNode; tone: keyof
 }
 type Activity = { projectId: number; name: string; files: number };
 
-export function TodayView({ projects, logs, topics, cycles, template, activity, categories, reviews, notes, kinds }: { projects: Project[]; logs: Log[]; topics: Topic[]; cycles: Cycle[]; template: TemplateItem[]; activity: Activity[]; categories: WorkCategory[]; reviews: CycleReview[]; notes: Note[]; kinds: CycleKind[] }) {
+export function TodayView({ linked = {}, people, projectOptions, categoryOptions, ownerOptions, defaultOwner, projects, logs, topics, cycles, template, activity, categories, reviews, notes, kinds }: { people: WorkPerson[]; projectOptions: string[]; categoryOptions: string[]; ownerOptions: string[]; defaultOwner: string; linked?: Record<number, string[]>; projects: Project[]; logs: Log[]; topics: Topic[]; cycles: Cycle[]; template: TemplateItem[]; activity: Activity[]; categories: WorkCategory[]; reviews: CycleReview[]; notes: Note[]; kinds: CycleKind[] }) {
   const [dlg, setDlg] = useState<Dialog>(null);
   const t = today();
   const cur = currentCycle(cycles);
@@ -148,8 +148,8 @@ export function TodayView({ projects, logs, topics, cycles, template, activity, 
         </section>
       </div>
 
-      {dlg?.kind === "view" && <WorkDetail log={dlg.log} categories={categories} cycles={cycles} kids={kidsOf(dlg.log.id)} parent={dlg.log.parentId ? byId.get(dlg.log.parentId) : undefined} onOpenLog={(log) => setDlg({ kind: "view", log })} onEdit={() => setDlg({ kind: "log", log: dlg.log })} onClose={close} />}
-      {dlg?.kind === "log" && <WorkDialog log={dlg.log} categories={categories} cycles={cycles} parents={logs.filter((x) => x.parentId == null && x.id !== dlg.log?.id)} hasKids={!!dlg.log && kidsOf(dlg.log.id).length > 0} onClose={close} />}
+      {dlg?.kind === "view" && <WorkDetail people={people} linkedWith={linked[dlg.log.id]} log={byId.get(dlg.log.id) ?? dlg.log} categories={categories} cycles={cycles} kids={kidsOf(dlg.log.id)} parent={dlg.log.parentId ? byId.get(dlg.log.parentId) : undefined} onOpenLog={(log) => setDlg({ kind: "view", log })} onEdit={() => setDlg({ kind: "log", log: dlg.log })} onClose={close} />}
+      {dlg?.kind === "log" && <WorkDialog defaultOwner={defaultOwner} people={people} projectOptions={projectOptions} categoryOptions={categoryOptions} ownerOptions={ownerOptions} log={dlg.log} categories={categories} cycles={cycles} parents={logs.filter((x) => x.parentId == null && x.id !== dlg.log?.id)} hasKids={!!dlg.log && kidsOf(dlg.log.id).length > 0} onClose={close} />}
       {dlg?.kind === "topic" && <TopicPopup topic={dlg.topic} cycles={cycles} depts={uniq(topics.map((x) => x.dept))} defaultCycleId={cur?.id} onClose={close} />}
       {dlg?.kind === "cycle" && <CycleDialog kinds={kinds} template={template} onClose={close} />}
     </>

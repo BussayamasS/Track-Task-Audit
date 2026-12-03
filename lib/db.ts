@@ -5,7 +5,7 @@ import { CHECK_ITEMS, CHECK_PARENT, CHECK_RENAMES, OLD_CHECK_ITEMS, OLD_CHECK_PA
 import { REVIEW_TOPICS } from "./types";
 import { addDays } from "./dates";
 import { current, dbHandles, userDbFile, userDir } from "./auth";
-import type { Attachment, AttachmentOwner, Cycle, CycleKind, CycleItem, Log, Note, Project, TemplateItem, Topic, TopicUpdate, WorkCategory } from "./types";
+import type { Attachment, AttachmentOwner, Cycle, CycleKind, CycleItem, Log, LogUpdate, Note, Project, TemplateItem, Topic, TopicUpdate, WorkCategory } from "./types";
 
 
 const REVIEW_SCHEMA = `CREATE TABLE IF NOT EXISTS cycle_reviews (
@@ -140,7 +140,22 @@ const DEFAULT_CATEGORIES: [string, string][] = [
 
 /** Schema changes after the first release, applied once each (tracked by PRAGMA user_version). */
 function migrate(db: DatabaseSync) {
+  const version = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+  if (version > DB_SCHEMA) throw new Error(`Database schema ${version} is newer than this release (${DB_SCHEMA})`);
+  if (version === DB_SCHEMA) return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    migrateSteps(db);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+function migrateSteps(db: DatabaseSync) {
   const v = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+  if (v > DB_SCHEMA) throw new Error(`Database schema ${v} is newer than this release (${DB_SCHEMA})`);
   if (v < 1) migrateV1(db);
   if (v < 2) {
     // v2: general (non-web) work is filed under user-defined categories, with optional time spent and a cycle link.
@@ -287,6 +302,30 @@ function migrate(db: DatabaseSync) {
       PRAGMA user_version = 14;
     `);
   }
+  // v15: cycles worked together. Add-only, like every migration.
+  if (v < 15) db.exec("ALTER TABLE cycles ADD COLUMN group_key TEXT; ALTER TABLE milestones ADD COLUMN sync_key TEXT; PRAGMA user_version = 15;");
+  // v16: reminder notes and rounds of checks of a shared cycle are kept in step too
+  if (v < 16) db.exec("ALTER TABLE notes ADD COLUMN sync_key TEXT; ALTER TABLE cycle_reviews ADD COLUMN sync_key TEXT; PRAGMA user_version = 16;");
+  // v17: work that runs for days: a target date, the day it was finished, the project it belongs to and dated progress lines (log.date is the day it started)
+  if (v < 17) {
+    db.exec(`
+      ALTER TABLE logs ADD COLUMN target_date TEXT NOT NULL DEFAULT '';
+      ALTER TABLE logs ADD COLUMN done_date TEXT NOT NULL DEFAULT '';
+      ALTER TABLE logs ADD COLUMN proj TEXT NOT NULL DEFAULT '';
+      CREATE TABLE IF NOT EXISTS log_updates (id INTEGER PRIMARY KEY AUTOINCREMENT, log_id INTEGER NOT NULL REFERENCES logs(id) ON DELETE CASCADE, at TEXT NOT NULL, text TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS log_updates_log ON log_updates(log_id);
+      PRAGMA user_version = 17;
+    `);
+  }
+  // v18: who is responsible for a piece of work (free text, e.g. "Arm, Aomsin")
+  if (v < 18) db.exec("ALTER TABLE logs ADD COLUMN owners TEXT NOT NULL DEFAULT ''; PRAGMA user_version = 18;");
+  // v19: tasks with several owners are tied together (group_key) and their progress lines carry a sync_key
+  if (v < 19) db.exec("ALTER TABLE logs ADD COLUMN group_key TEXT; ALTER TABLE log_updates ADD COLUMN sync_key TEXT; PRAGMA user_version = 19;");
+  // v20: how important / urgent a piece of work is ('', 'urgent', 'important', 'low'), shared by the owners of a task
+  if (v < 20) db.exec("ALTER TABLE logs ADD COLUMN priority TEXT NOT NULL DEFAULT ''; PRAGMA user_version = 20;");
+  if (v < 21) db.exec(`CREATE TABLE IF NOT EXISTS custom_pets (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 76, motion TEXT NOT NULL DEFAULT 'walk', mime TEXT NOT NULL, image BLOB NOT NULL, updated_at INTEGER NOT NULL); PRAGMA user_version = 21;`);
+  if (v < 22) db.exec(`CREATE TABLE IF NOT EXISTS workspace_wallpaper (id INTEGER PRIMARY KEY CHECK(id=1), mime TEXT NOT NULL, image BLOB NOT NULL, opacity INTEGER NOT NULL, blur INTEGER NOT NULL, updated_at INTEGER NOT NULL); PRAGMA user_version = 22;`);
+  if (v < 23) db.exec(`CREATE TABLE IF NOT EXISTS workspace_appearance (id INTEGER PRIMARY KEY CHECK(id=1), color TEXT NOT NULL, glass_opacity INTEGER NOT NULL, glass_blur INTEGER NOT NULL); PRAGMA user_version = 23;`);
 }
 
 function migrateV1(db: DatabaseSync) {
@@ -337,16 +376,26 @@ function open(userId: number): DatabaseSync {
   fs.mkdirSync(userDir(userId), { recursive: true });
   const db = new DatabaseSync(userDbFile(userId));
   // Single-file journal mode: friendlier with OneDrive than WAL's side files.
-  db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = DELETE; PRAGMA foreign_keys = ON;");
-  db.exec(SCHEMA);
-  migrate(db);
-  seed(db);
-  return db;
+  try {
+    db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = DELETE; PRAGMA foreign_keys = ON;");
+    db.exec(SCHEMA);
+    migrate(db);
+    seed(db);
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }
 
-const writeHandle = (id: number) => {
+const DB_SCHEMA = 23; // the newest user_version migrate() knows
+// A handle outlives a hot reload or a server left running across an update, so remember how far it was migrated.
+const migratedTo = ((globalThis as unknown as { __ttMig?: Map<number, number> }).__ttMig ??= new Map<number, number>());
+export const writeHandle = (id: number) => {
   let h = dbHandles.rw.get(id);
   if (!h) dbHandles.rw.set(id, (h = open(id)));
+  else if (migratedTo.get(id) !== DB_SCHEMA) migrate(h);
+  migratedTo.set(id, DB_SCHEMA);
   return h;
 };
 /** A read-only connection: whatever the code does, nothing can be written to somebody else's work. */
@@ -396,13 +445,14 @@ const nOrNull = (v: unknown) => (v == null ? null : Number(v));
 
 const toProject = (r: Row): Project => ({
   id: Number(r.id), name: s(r.name), kind: s(r.kind) === "shared" ? "shared" : "own",
-  color: s(r.color), repoPath: s(r.repo_path), note: s(r.note), sort: Number(r.sort),
+  color: s(r.color), repoPath: r.repo_path ? path.resolve(process.env.TRACK_TASK_REPO_ROOT || process.cwd(), s(r.repo_path)) : "", note: s(r.note), sort: Number(r.sort),
 });
 const toLog = (r: Row): Log => ({
   id: Number(r.id), date: s(r.date), projectId: nOrNull(r.project_id), area: s(r.area),
   type: s(r.type) as Log["type"], title: s(r.title), detail: s(r.detail),
   status: s(r.status) as Log["status"], ref: s(r.ref),
   categoryId: nOrNull(r.category_id), minutes: nOrNull(r.minutes), cycleId: nOrNull(r.cycle_id), parentId: nOrNull(r.parent_id), attachCount: 0,
+  targetDate: s(r.target_date), doneDate: s(r.done_date), project: s(r.proj), owners: s(r.owners), priority: s(r.priority), updates: [],
   createdAt: Number(r.created_at), updatedAt: Number(r.updated_at),
 });
 const toItem = (r: Row): CycleItem => ({
@@ -420,8 +470,8 @@ export function getProject(id: number): Project | null {
   const r = db.prepare("SELECT * FROM projects WHERE id = ?").get(id) as Row | undefined;
   return r ? toProject(r) : null;
 }
-export function listWorkCategories(): WorkCategory[] {
-  return (db.prepare("SELECT * FROM work_categories ORDER BY sort, id").all() as Row[]).map((r) => ({
+export function listWorkCategories(handle: DatabaseSync = db): WorkCategory[] {
+  return (handle.prepare("SELECT * FROM work_categories ORDER BY sort, id").all() as Row[]).map((r) => ({
     id: Number(r.id), name: s(r.name), color: s(r.color), sort: Number(r.sort),
   }));
 }
@@ -471,8 +521,8 @@ export function extOf(mime: string) {
   return mime === "image/png" ? ".png" : mime === "image/jpeg" ? ".jpg" : mime === "image/gif" ? ".gif" : mime === "image/webp" ? ".webp" : ".bin";
 }
 /** How many images each owner has, as "type:id" -> count (one query for a whole list). */
-function attachCounts(type: AttachmentOwner): Map<number, number> {
-  const rows = db.prepare("SELECT owner_id, COUNT(*) AS n FROM attachments WHERE owner_type=? GROUP BY owner_id").all(type) as { owner_id: number; n: number }[];
+function attachCounts(type: AttachmentOwner, handle: DatabaseSync = db): Map<number, number> {
+  const rows = handle.prepare("SELECT owner_id, COUNT(*) AS n FROM attachments WHERE owner_type=? GROUP BY owner_id").all(type) as { owner_id: number; n: number }[];
   return new Map(rows.map((r) => [r.owner_id, r.n]));
 }
 /** Remove the images of the given owners (rows and files). Call when the owner is deleted. */
@@ -493,16 +543,21 @@ export function listNotes(): Note[] {
     createdAt: Number(r.created_at), updatedAt: Number(r.updated_at), attachCount: counts.get(Number(r.id)) ?? 0,
   }));
 }
-export function listLogs(): Log[] {
-  const counts = attachCounts("log");
-  return (db.prepare("SELECT * FROM logs ORDER BY date DESC, created_at ASC").all() as Row[]).map((r) => ({ ...toLog(r), attachCount: counts.get(Number(r.id)) ?? 0 }));
+export function listLogs(handle: DatabaseSync = db): Log[] {
+  const counts = attachCounts("log", handle);
+  const ups = new Map<number, LogUpdate[]>();
+  for (const u of handle.prepare("SELECT * FROM log_updates ORDER BY at DESC, id DESC").all() as Row[]) {
+    const id = Number(u.log_id);
+    ups.set(id, [...(ups.get(id) ?? []), { id: Number(u.id), logId: id, at: s(u.at), text: s(u.text) }]); // newest first
+  }
+  return (handle.prepare("SELECT * FROM logs ORDER BY date DESC, created_at ASC").all() as Row[]).map((r) => ({ ...toLog(r), attachCount: counts.get(Number(r.id)) ?? 0, updates: ups.get(Number(r.id)) ?? [] }));
 }
-export function listCycles(): Cycle[] {
-  const itemCounts = attachCounts("item");
-  const items = (db.prepare("SELECT * FROM milestones ORDER BY sort, id").all() as Row[]).map((r) => ({ ...toItem(r), attachCount: itemCounts.get(Number(r.id)) ?? 0 }));
-  return (db.prepare("SELECT * FROM cycles ORDER BY month DESC, start_date DESC").all() as Row[]).map((r) => ({
+export function listCycles(handle: DatabaseSync = db): Cycle[] {
+  const itemCounts = attachCounts("item", handle);
+  const items = (handle.prepare("SELECT * FROM milestones ORDER BY sort, id").all() as Row[]).map((r) => ({ ...toItem(r), attachCount: itemCounts.get(Number(r.id)) ?? 0 }));
+  return (handle.prepare("SELECT * FROM cycles ORDER BY month DESC, start_date DESC").all() as Row[]).map((r) => ({
     id: Number(r.id), kindId: Number(r.kind_id ?? 1), month: s(r.month), label: s(r.label), preDate: s(r.pre_date),
-    startDate: s(r.start_date), endDate: s(r.end_date), note: s(r.note),
+    startDate: s(r.start_date), endDate: s(r.end_date), note: s(r.note), groupKey: s(r.group_key),
     items: items.filter((m) => m.cycleId === Number(r.id)),
   }));
 }
@@ -517,8 +572,8 @@ export function listTopics(): Topic[] {
     updates: ups.filter((u) => u.topicId === Number(r.id)),
   }));
 }
-export function listCycleKinds(): CycleKind[] {
-  return (db.prepare("SELECT id, name FROM cycle_kinds ORDER BY sort, id").all() as Row[]).map((r) => ({ id: Number(r.id), name: s(r.name) }));
+export function listCycleKinds(handle: DatabaseSync = db): CycleKind[] {
+  return (handle.prepare("SELECT id, name FROM cycle_kinds ORDER BY sort, id").all() as Row[]).map((r) => ({ id: Number(r.id), name: s(r.name) }));
 }
 export function listTemplate(): TemplateItem[] {
   return (db.prepare("SELECT * FROM template_items ORDER BY sort, id").all() as Row[]).map((r) => ({

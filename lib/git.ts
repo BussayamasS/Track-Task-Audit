@@ -22,7 +22,8 @@ export function isRepo(dir: string) {
 
 /** Folders next to this app (and one level below) that are git repositories. */
 export function scanRepos(): string[] {
-  const root = path.dirname(process.cwd());
+  const projectRoot = path.resolve(process.env.TRACK_TASK_REPO_ROOT || process.cwd());
+  const root = path.dirname(projectRoot);
   const out: string[] = [];
   const look = (dir: string, depth: number) => {
     let entries: fs.Dirent[] = [];
@@ -34,7 +35,7 @@ export function scanRepos(): string[] {
     for (const e of entries) {
       if (!e.isDirectory() || e.name.startsWith(".") || e.name === "node_modules") continue;
       const full = path.join(dir, e.name);
-      if (full === process.cwd()) continue;
+        if (full === projectRoot) continue;
       if (isRepo(full)) out.push(full);
       else if (depth > 0) look(full, depth - 1);
     }

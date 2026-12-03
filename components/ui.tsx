@@ -28,7 +28,7 @@ export function Toaster() {
   return (
     <div
       role="status"
-      className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] rounded-lg px-4 py-2 text-sm shadow-lg ${t.error ? "bg-bad text-white" : "bg-ink text-bg"}`}
+      className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] rounded-lg px-4 py-2 text-sm shadow-lg ${t.error ? "bg-bad text-[var(--bad-on)]" : "bg-ink text-bg"}`}
     >
       {t.message}
     </div>
@@ -86,7 +86,7 @@ export function PageHead({ title, sub, children }: { title: string; sub?: string
 }
 
 /* ---------- modal ---------- */
-export function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean | "xl" }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
@@ -99,10 +99,10 @@ export function Modal({ title, onClose, children, wide = false }: { title: strin
   }, [onClose]);
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto px-3 py-6" style={{ background: "var(--scrim)" }}
+      className="glass-dialog-overlay fixed inset-0 z-50 flex items-start justify-center overflow-y-auto px-3 py-6" style={{ background: "var(--scrim)" }}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div role="dialog" aria-modal="true" aria-label={title} className={`w-full ${wide ? "max-w-3xl" : "max-w-2xl"} rounded-3xl border border-line bg-surface`} style={{ boxShadow: "var(--shadow-pop)" }}>
+      <div role="dialog" aria-modal="true" aria-label={title} className={`w-full ${wide === "xl" ? "max-w-6xl" : wide ? "max-w-3xl" : "max-w-2xl"} glass-dialog rounded-3xl border`} style={{ boxShadow: "var(--shadow-pop)" }}>
         <header className="flex items-center justify-between border-b border-line px-5 py-4">
           <h2 className="text-lg font-bold">{title}</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="ปิด">✕</button>

@@ -238,9 +238,8 @@ export const current = () => als.getStore();
 export function resolve(c: CookieGetter): Ctx | null {
   const me = sessionUser(c.get(SESSION_COOKIE)?.value);
   if (!me) return null;
-  const vid = Number(c.get(VIEW_COOKIE)?.value);
-  const viewing = Number.isInteger(vid) && vid > 0 && vid !== me.id ? getUser(vid) : null; // anyone signed in may look at anyone's work, read-only
-  return { me, viewing };
+  // Personal pages always resolve to the signed-in account. The shared board is the cross-account workspace.
+  return { me, viewing: null };
 }
 
 /*

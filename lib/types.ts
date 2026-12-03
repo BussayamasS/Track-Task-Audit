@@ -1,6 +1,6 @@
 export type ProjectKind = "own" | "shared";
 export type LogType = "feature" | "fix" | "improve" | "ui" | "data" | "deploy" | "review" | "other";
-export type LogStatus = "done" | "wip" | "blocked" | "unconfirmed" | "superseded";
+export type LogStatus = "done" | "wip" | "blocked" | "unconfirmed" | "superseded" | "notstarted" | "paused" | "asking";
 export type TopicStatus = "open" | "waiting" | "answered" | "closed";
 
 export interface Project {
@@ -27,9 +27,23 @@ export interface Log {
   minutes: number | null; // time spent, optional
   cycleId: number | null; // the monthly cycle this work belongs to, optional
   parentId: number | null; // general work only: the big task this is a subtask of (one level)
+  targetDate: string; // when it should be finished ("" = none)
+  doneDate: string; // the day it was finished ("" = not yet)
+  project: string; // the project it belongs to, free text (e.g. a contract code)
+  owners: string; // who is responsible, free text ("Arm, Aomsin")
+  priority: string; // "" | "urgent" | "important" | "low"
+  updates: LogUpdate[]; // dated progress lines, newest first
   attachCount: number; // images attached
   createdAt: number;
   updatedAt: number;
+}
+
+/** One dated line of progress on a piece of work ("2026-10-21: waiting for the dev team"). */
+export interface LogUpdate {
+  id: number;
+  logId: number;
+  at: string; // YYYY-MM-DD
+  text: string;
 }
 
 export type AttachmentOwner = "log" | "topic" | "item" | "note";
@@ -141,6 +155,7 @@ export interface Cycle {
   startDate: string;
   endDate: string;
   note: string;
+  groupKey: string; // set when the cycle is worked together with teammates (each keeps a copy, the checklist is kept in step)
   items: CycleItem[];
 }
 
@@ -184,10 +199,24 @@ export type Tone = "ok" | "info" | "warn" | "bad" | "muted";
 export const LOG_STATUS: Record<LogStatus, [string, Tone]> = {
   unconfirmed: ["ยังไม่ยืนยัน", "muted"],
   superseded: ["ถูกเปลี่ยน / ยกเลิก", "muted"],
-  done: ["เสร็จ", "ok"],
-  wip: ["กำลังทำ", "info"],
+  done: ["เสร็จสมบูรณ์", "ok"],
+  wip: ["กำลังดำเนินการ", "warn"],
   blocked: ["ติดปัญหา", "bad"],
+  notstarted: ["ยังไม่เริ่ม", "muted"],
+  paused: ["หยุดก่อน", "bad"],
+  asking: ["กำลังสอบถาม", "info"],
 };
+/** How important / urgent a task is: label and colour (a vivid colour on purpose, it has to be seen at a glance). */
+export const PRIORITY: Record<string, [string, string]> = {
+  urgent: ["ด่วน", "#ef4444"],
+  important: ["สำคัญ", "#f59e0b"],
+  low: ["ไม่ด่วน", "#38bdf8"],
+};
+export const PRIORITY_RANK: Record<string, number> = { urgent: 0, important: 1, low: 2 };
+/** The statuses of the Weekly sheet, in the order they are offered for ordinary work (the older ones stay for project logs and old entries). */
+export const WORK_STATUS: LogStatus[] = ["notstarted", "wip", "paused", "asking", "done"];
+/** The ones offered when editing: the sheet's set, plus the entry's own status when it is one of the older ones. */
+export const workStatusFor = (current?: string): LogStatus[] => (current && !WORK_STATUS.includes(current as LogStatus) && current in LOG_STATUS ? [...WORK_STATUS, current as LogStatus] : WORK_STATUS);
 
 export const ITEM_STATUS: Record<ItemStatus, [string, Tone]> = {
   todo: ["ยังไม่เริ่ม", "muted"],

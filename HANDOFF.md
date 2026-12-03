@@ -312,3 +312,32 @@ Clicking an existing topic (Today, Topics, Cycles) now opens `components/TopicDe
 - หน้า บันทึกงาน > ภาพรวม (กราฟรายสัปดาห์ + สัดส่วน 30 วัน) นับงานในหน้างวดงานเป็นหมวด "งวดงาน" (สีฟ้า) ด้วย
 - กฎการนับอยู่ที่ `lib/cycle-work.ts` (`cycleWorkDays`): รายการที่เพิ่ม/เปลี่ยนสถานะ/ลงวันที่, รอบตรวจ, โน้ต
 - กราฟสัดส่วน 30 วันนับเป็น "จำนวนรายการ" เสมอ ไม่ใช้นาที เพราะส่วนใหญ่ไม่ได้ระบุเวลาที่ใช้
+
+## หน้ารวม (/board) และงานร่วม
+- เก็บใน `data/shared.db` แยกจากฐานของแต่ละคน (`lib/shared.ts`, ตาราง `posts`, migration เพิ่มอย่างเดียว) เพราะต้องข้ามผู้ใช้และไม่ผูกกับไฟล์ของใคร
+- งานรายวันที่แชร์เป็น *สำเนา* (title/detail/status/category/date) เก็บ `source_log_id` เพื่ออัปเดตซ้ำ/เอาออก; unique (user_id, source_log_id)
+- ประเภทโพสต์: `update` (งานที่แชร์), `note`, `notice`; สัปดาห์ = วันจันทร์ (`week`)
+- สิทธิ์: ทุกคนที่ล็อกอินอ่านได้; เจ้าของแก้/ลบ/เอาออกของตัวเอง; แอดมินลบและปักหมุดได้ทุกโพสต์; ขณะกำลังดูงานคนอื่นเขียนไม่ได้ (`enter(..., true)`)
+- ลบบัญชี → ลบโพสต์ของบัญชีนั้นด้วย (`deletePostsOf`)
+- Actions: `app/board-actions.ts` (shareWork, postNote, removePost, pinPost)
+- ไฟล์ `README.md` มีขั้นตอนหลัง pull บน VM และ "บันทึกการเปลี่ยนแปลง" ต้องอัปเดตทุกครั้งที่แก้
+- ซิงก์อัตโนมัติ: `refresh()` ใน app/actions.ts เรียก `resyncShared` (lib/share-sync.ts) หลังทุกการแก้ไข สำเนาที่ต่างจากต้นฉบับจะถูกอัปเดต; ต้นฉบับถูกลบ = สำเนาคงอยู่
+- งานย่อยของงานที่แชร์: เก็บเป็น JSON ในคอลัมน์ `posts.kids` (shared.db v2) ผ่าน `toShared()` ใน lib/share-sync.ts; งานย่อยไม่โผล่ในรายการเลือกแชร์ ไปพร้อมงานหลัก
+- ธีมมินิมอล: โทเคนสีใน app/globals.css เป็นเทากลาง (--brand = หมึกดำ/ขาวในโหมดมืด, --brand-on อยู่บน --brand); ไม่มีไล่สี; สีที่เหลือมีความหมายเท่านั้น (ok/bad/amber/info) และสีหมวดงานของผู้ใช้
+- แชร์งวดงาน: posts.kind = 'cycle', คอลัมน์ source_cycle_id (shared.db v3), kids = รายการตรวจ (title/status/date/level/dept/result) ผ่าน `cycleToShared()`; `resyncShared` อัปเดตสำเนาทุกครั้งที่แก้งวด; action `shareCycles` ใน app/board-actions.ts
+
+## งวดร่วม (lib/cycle-group.ts)
+- แต่ละคนมีสำเนางวดของตัวเองใน DB ของตัวเอง ผูกกันด้วย `cycles.group_key` + `milestones.sync_key` (DB ส่วนตัว v15) และตาราง `cycle_members` ใน shared.db (v4)
+- `refresh()` ใน app/actions.ts เรียก `pushAll(me)` หลังทุกการแก้: คัดลอกรายการตรวจของงวดร่วมไปยังสำเนาของสมาชิกคนอื่น (เพิ่ม/ลบ/แก้ ใครใหม่กว่าด้วย updated_at ชนะ; เสมอ = ผู้แก้ชนะ)
+- ซิงก์: รายการตรวจ (title, level, date, status, dept, result, note, link, sort) · ไม่ซิงก์: วันที่และโน้ตของตัวงวด, รอบตรวจ, โน้ตเตือน, รูปแนบของรายการ, หัวข้อที่คุย
+- เข้าร่วมได้เฉพาะงวดของคนในทีมเดียวกัน (`teammateIds`); `joinCycle` คัดลอกงวด+รายการ (ประเภทงวดที่ยังไม่มีจะถูกสร้างพร้อมแม่แบบ); `leaveCycle` ออกจากกลุ่ม; ลบงวดจะออกจากกลุ่มก่อน; เหลือคนเดียวกลุ่มจะถูกยุบ
+- `writeHandle` ใน lib/db.ts ตรวจและ migrate ซ้ำถ้า handle ที่ค้างอยู่เก่ากว่าโค้ด (กัน error `no column` ตอนเซิร์ฟเวอร์ไม่ได้รีสตาร์ต)
+
+## Release verification — 3 Dec 2026
+
+- Personal DB schema v23; shared DB schema v8; migrations run transactionally and reject a schema newer than the code.
+- Shared snapshot sync now runs after owner/cycle propagation and reads the correct account database for edits from the central board.
+- `npm run verify` checks the main server-action workflows with disposable data; `scripts/check-data-migration.cjs` migrates only a copy of the specified data directory.
+- `npm run verify:http` starts a production build on a disposable loopback port and checks page rendering and key HTTP endpoints.
+- Server update and restart use `update-server.ps1` and `start-server.ps1`; the checkout is only fast-forwarded after a staged release passes all checks. Actual data is kept at the original absolute TRACK_TASK_DATA location. TRACK_TASK_REPO_ROOT preserves project-folder discovery.
+- Build no longer depends on fetching Google Fonts; use locally installed Prompt/IBM Plex Mono with Thai system font fallbacks.

@@ -1,5 +1,6 @@
 "use server";
 
+import { deleteMembershipsOf, deletePostsOf } from "@/lib/shared";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -58,15 +59,6 @@ export async function logout() {
 }
 
 /** Look at somebody's work (read-only). */
-export async function viewUser(id: number) {
-  const me = await who();
-  const target = getUser(Number(id));
-  if (!target) throw new Error("ไม่พบผู้ใช้");
-  const c = await cookies();
-  if (target.id === me.id) c.delete(VIEW_COOKIE);
-  else c.set(VIEW_COOKIE, String(target.id), { httpOnly: true, sameSite: "lax", path: "/", maxAge: SESSION_DAYS * 86_400 });
-  refresh();
-}
 export async function stopViewing() {
   await who();
   (await cookies()).delete(VIEW_COOKIE);
@@ -108,6 +100,8 @@ export async function deleteUser(id: number) {
   if (Number(id) === me.id) throw new Error("ลบบัญชีของตัวเองไม่ได้");
   if (!getUser(Number(id))) throw new Error("ไม่พบผู้ใช้");
   removeUser(Number(id));
+  deletePostsOf(Number(id)); // their posts on the shared board go too
+  deleteMembershipsOf(Number(id));
   refresh();
 }
 

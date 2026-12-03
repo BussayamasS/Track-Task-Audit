@@ -38,6 +38,10 @@ export function LogRow({ log, projects, categories, onOpen, showDate, parentTitl
         {kind && <span className={kind === "cycle" ? "pill pill-brand" : "chip"}>{kind === "cycle" ? "งวดงาน" : "ไม่ใช่งวดงาน"}</span>}
         {parentTitle && <span className="chip" title="งานย่อยของงานใหญ่">↳ {parentTitle.length > 28 ? parentTitle.slice(0, 28) + "…" : parentTitle}</span>}
         {kidStats && kidStats.total > 0 && <span className={`pill ${kidStats.done === kidStats.total ? "pill-ok" : "pill-info"}`}>งานย่อย {kidStats.done}/{kidStats.total}</span>}
+        {log.project && <span className="chip">{log.project}</span>}
+        {log.owners && <span className="chip" title="ผู้รับผิดชอบ">👤 {log.owners}</span>}
+        {log.updates.length > 0 && <span className="pill pill-info" title="ความคืบหน้าที่จดไว้">ความคืบหน้า {log.updates.length}</span>}
+        {log.targetDate && log.status !== "done" && <span className={`pill ${log.targetDate < today() ? "pill-bad" : ""}`} title="เป้าหมายเสร็จ">เป้าหมาย {fmtShort(log.targetDate)}</span>}
         {log.attachCount > 0 && <span className="inline-flex items-center gap-1 text-xs text-muted" title="มีรูปแนบ"><ImageIcon size={13} />{log.attachCount}</span>}
         {showDate && <span className="font-mono text-xs text-muted">{fmtShort(log.date)}</span>}
       </div>
@@ -46,6 +50,7 @@ export function LogRow({ log, projects, categories, onOpen, showDate, parentTitl
         {log.title} {log.ref && <span className="ref">{log.ref}</span>}
       </div>
       {log.detail && <div className="col-span-2 whitespace-pre-wrap text-[.88rem] text-muted">{log.detail}</div>}
+      {log.updates[0] && <div className="col-span-2 line-clamp-2 text-[.88rem] text-muted"><span className="font-mono text-xs font-semibold text-ink">ล่าสุด {fmtShort(log.updates[0].at)}</span> {log.updates[0].text}</div>}
     </button>
   );
 }

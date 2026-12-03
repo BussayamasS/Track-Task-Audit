@@ -1,13 +1,15 @@
 "use client";
 
-import { CalendarRange, ClipboardList, Cog, LayoutDashboard, LogOut, MessagesSquare, Route, FolderCode, Users, type LucideIcon } from "lucide-react";
+import { CalendarRange, ClipboardList, Cog, LayoutDashboard, LayoutGrid, LogOut, MessagesSquare, Route, FolderCode, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Cycle, WorkCategory } from "@/lib/types";
 import { emojify } from "@/lib/emoji";
+import type { WorkPerson } from "./WorkDetail";
 import { WorkDialog } from "./WorkDialog";
 import { ThemeToggle } from "./ThemeToggle";
+import { PetCompanion } from "./PetCompanion";
 import { Toaster, toastError } from "./ui";
 import { Avatar } from "./Avatar";
 import type { User } from "@/lib/auth";
@@ -15,6 +17,7 @@ import { logout, stopViewing } from "@/app/auth-actions";
 import { useRouter } from "next/navigation";
 
 const GROUPS: { label: string; items: { href: string; label: string; icon: LucideIcon }[] }[] = [
+  { label: "ส่วนกลาง", items: [{ href: "/board", label: "หน้ารวม", icon: LayoutGrid }] },
   {
     label: "งานของฉัน",
     items: [
@@ -33,7 +36,7 @@ const GROUPS: { label: string; items: { href: string; label: string; icon: Lucid
   { label: "ระบบ", items: [{ href: "/team", label: "ทีม", icon: Users }, { href: "/settings", label: "ตั้งค่า", icon: Cog }] },
 ];
 
-export function Shell({ children, categories, cycles, dueCount, me, viewing }: { children: ReactNode; categories: WorkCategory[]; cycles: Cycle[]; dueCount: number; me: User; viewing: User | null }) {
+export function Shell({ children, categories, cycles, dueCount, me, viewing, people, projectOptions, categoryOptions, ownerOptions }: { children: ReactNode; categories: WorkCategory[]; cycles: Cycle[]; dueCount: number; me: User; viewing: User | null; people: WorkPerson[]; projectOptions: string[]; categoryOptions: string[]; ownerOptions: string[] }) {
   const path = usePathname();
   const router = useRouter();
   const leaveView = async () => {
@@ -92,7 +95,7 @@ export function Shell({ children, categories, cycles, dueCount, me, viewing }: {
       {/* Floating sidebar (desktop) */}
       <aside className="workspace-sidebar sticky top-3 m-3 hidden h-[calc(100dvh-24px)] w-60 shrink-0 flex-col lg:flex">
         <div className="flex h-[84px] items-center gap-3 px-4">
-          <div className="brand-mark flex size-9 shrink-0 items-center justify-center rounded-xl text-white"><Route size={18} /></div>
+          <div className="brand-mark flex size-9 shrink-0 items-center justify-center rounded-xl"><Route size={18} /></div>
           <div className="min-w-0 leading-tight">
             <div className="text-[17px] font-bold text-ink">Track Task</div>
             <div className="mt-1 text-[12.5px] text-muted">บันทึกงานและงวดตรวจสอบ</div>
@@ -117,7 +120,7 @@ export function Shell({ children, categories, cycles, dueCount, me, viewing }: {
         <div className="space-y-2 px-3 pb-3">
           <ThemeToggle />
           <div className="flex items-center gap-2 rounded-2xl bg-surface-2 px-3 py-2.5">
-            <Link href="/team#profile" className="flex min-w-0 flex-1 items-center gap-2.5 leading-tight" title="แก้โปรไฟล์">
+            <Link href="/profile" className="flex min-w-0 flex-1 items-center gap-2.5 leading-tight" title="แก้โปรไฟล์">
               <Avatar user={me} size={36} />
               <span className="min-w-0">
                 <span className="block truncate text-sm font-semibold text-ink">{me.name}</span>
@@ -133,8 +136,8 @@ export function Shell({ children, categories, cycles, dueCount, me, viewing }: {
       </aside>
 
       {/* Top bar (phone / tablet) */}
-      <header className="sticky top-0 z-30 flex items-center gap-2 overflow-x-auto border-b border-line bg-surface px-4 py-2.5 lg:hidden">
-        <div className="brand-mark flex size-8 shrink-0 items-center justify-center rounded-[10px] text-white"><Route size={16} /></div>
+      <header className="sticky top-0 z-30 flex items-center gap-2 overflow-x-auto border-b border-line glass-topbar px-4 py-2.5 lg:hidden">
+        <div className="brand-mark flex size-8 shrink-0 items-center justify-center rounded-[10px]"><Route size={16} /></div>
         <nav aria-label="เมนูหลัก" className="flex gap-1">
           {GROUPS.flatMap((g) => g.items).map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} className="nav-link !px-3 !py-2" aria-current={isActive(href) ? "page" : undefined}>
@@ -157,7 +160,8 @@ export function Shell({ children, categories, cycles, dueCount, me, viewing }: {
         )}
         <div className="w-full">{children}</div>
       </main>
-      {quick && <WorkDialog categories={categories} cycles={cycles} onClose={() => setQuick(false)} />}
+      {quick && <WorkDialog defaultOwner={me.name} people={people} projectOptions={projectOptions} categoryOptions={categoryOptions} ownerOptions={ownerOptions} categories={categories} cycles={cycles} onClose={() => setQuick(false)} />}
+      <PetCompanion userId={me.id} />
       <Toaster />
     </div>
   );

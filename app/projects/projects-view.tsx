@@ -1,16 +1,18 @@
 "use client";
 
+import { celebratePet } from "@/components/PetCompanion";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { analyzeUpload, fetchFolderActivity, setLogStatus, syncDocumentedStatuses } from "@/app/actions";
+import { analyzeUpload, fetchFolderActivity, saveLog, setLogStatus, syncDocumentedStatuses } from "@/app/actions";
 import { localFolderSupported, pickLocalFolder, savedFolderName, scanLocalFolder } from "@/lib/local-folder";
 import { CommitImport } from "@/components/CommitImport";
 import { LogDialog } from "@/components/LogDialog";
 import { Empty, PageHead, Pill, toast, toastError, uniq } from "@/components/ui";
 import { today, addDays, fmtDay } from "@/lib/dates";
 import { LOG_STATUS, PROJECT_LOG_TYPES, PROJECT_LOG_GROUPS } from "@/lib/types";
-import type { Project, Log, LogStatus } from "@/lib/types";
+import type { Project, Log, LogStatus, LogType } from "@/lib/types";
 import type { DayActivity, FileChange } from "@/lib/folder";
 import { DayNotes } from "@/components/DayNotes";
 import { CommitList, FileChangeList } from "@/components/FileChanges";
@@ -41,6 +43,7 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
   const [importRange, setImportRange] = useState<DateRange | null>(null);
   const [dayNotes, setDayNotes] = useState<{ date: string; files: FileChange[]; commits: { short: string; subject: string }[] } | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
+  const quickInput = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState<Log | null>(null);
   const [savingStatus, startStatus] = useTransition();
   const project = projects.find(p => p.id === id);
@@ -90,6 +93,13 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
     ...(statusFilter ? filteredRecords : visibleRecords).map(l => l.date),
     ...(statusFilter ? filteredNoteDates : (activity ?? []).map(day => day.date)),
   ])].sort((a, b) => b.localeCompare(a));
+
+  const newestRecordedDay = [...visibleRecords.map(l => l.date), ...(activity ?? []).map(day => day.date)].sort((a, b) => b.localeCompare(a))[0];
+  const latestDay = to >= today() && from <= today() ? today() : (newestRecordedDay ?? to);
+  function focusQuickProgress() {
+    quickInput.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    quickInput.current?.focus({ preventScroll: true });
+  }
 
   useEffect(() => {
     let active = true;
@@ -154,6 +164,7 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
     startStatus(async () => {
       try {
         await setLogStatus(log.id, status);
+        if (status === "done" && log.status !== "done") celebratePet();
         router.refresh();
       } catch (error) {
         toastError(error);
@@ -205,7 +216,7 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
             {activityResult && activityResult.projectId === id && <span className="self-center text-xs text-muted" title="ระบบอ่านโฟลเดอร์ใหม่เองเมื่อกลับมาที่หน้านี้และทุก 1 นาที">ตรวจล่าสุด {clock(activityResult.at)}</span>}
             <button className="btn" disabled={!project.repoPath || from > to} onClick={() => setImportRange({ from, to })}>นำเข้ากิจกรรม</button>
             {(() => { const t = activity?.find(d => d.date === today()); return t && t.files.length > 0 ? <button className="btn btn-primary" onClick={() => setDayNotes({ date: t.date, files: t.files, commits: t.commits ?? [] })}>วันนี้ทำอะไรบ้าง ({t.files.length} ไฟล์)</button> : null; })()}
-            <button className="btn btn-primary" onClick={() => setAdding(today())}>+ บันทึกเพิ่มเติมเอง</button>
+            <button className="btn btn-primary" onClick={focusQuickProgress}>+ เพิ่มความคืบหน้า</button>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-6">
@@ -228,6 +239,9 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
             </div>
           )}
 
+          <QuickProgress key={id + ":" + latestDay} projectId={id} date={latestDay} inputRef={quickInput}
+            onSaved={() => { setStatusFilter(null); router.refresh(); }} />
+
           {dates.length ? dates.map(date => {
             const allDayRecords = visibleRecords.filter(l => l.date === date);
             const detected = activity?.find(d => d.date === date);
@@ -245,7 +259,7 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
                     <h3 className="font-semibold">{fmtDay(date)}</h3>
                     <p className="text-xs text-muted">{statusFilter ? `${dayRecords.length + notes.length + (showFolder ? 1 : 0)} รายการที่ตรงกับตัวกรอง` : `${dayRecords.filter(l => l.status === "done").length + notes.filter(n => n.suggestedStatus === "done").length}/${dayRecords.length + notes.length + (showFolder ? 1 : 0)} รายการเสร็จแล้ว`}</p>
                   </div>
-                  <button className="btn btn-sm" onClick={() => setAdding(date)}>+ เพิ่มรายการ</button>
+                  <button className="btn btn-sm" onClick={() => date === latestDay ? focusQuickProgress() : setAdding(date)}>+ เพิ่มรายการ</button>
                 </header>
                 {extraFiles.length > 0 && (
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber/30 bg-amber-soft px-3 py-2 text-sm">
@@ -326,6 +340,62 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
       {adding && <LogDialog defaultProjectId={id} defaultDate={adding} projects={projects} areas={uniq(records.map(l => l.area))} onClose={() => setAdding(null)} />}
       {editing && <LogDialog log={editing} projects={projects} areas={uniq(records.map(l => l.area))} onClose={() => setEditing(null)} />}
     </>
+  );
+}
+
+function QuickProgress({ projectId, date, inputRef, onSaved }: {
+  projectId: number;
+  date: string;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  onSaved: () => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [type, setType] = useState<LogType>("improve");
+  const [status, setStatus] = useState<LogStatus>("wip");
+  const [detail, setDetail] = useState("");
+  const [showDetail, setShowDetail] = useState(false);
+  const [pending, start] = useTransition();
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!title.trim()) return;
+    start(async () => {
+      try {
+        await saveLog({ date, projectId, title, area: "", type, status, detail, ref: "" });
+        setTitle("");
+        setDetail("");
+        toast("บันทึกความคืบหน้าแล้ว");
+        onSaved();
+        inputRef.current?.focus();
+      } catch (error) {
+        toastError(error);
+      }
+    });
+  }
+
+  return (
+    <form onSubmit={submit} className="mb-5 rounded-2xl border border-line bg-surface-2/60 p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+        <h3 className="font-semibold">เพิ่มความคืบหน้า</h3>
+        <span className="text-sm text-muted">{fmtDay(date)}</span>
+      </div>
+      <input ref={inputRef} className="input" aria-label="สิ่งที่ทำ" placeholder="วันนี้เพิ่มหรืออัปเดตอะไรบ้าง?" value={title} onChange={e => setTitle(e.target.value)} required />
+      <div className="mt-3 flex flex-wrap items-end gap-2">
+        <label className="min-w-[140px] flex-1 text-xs text-muted">ประเภท
+          <select className="input mt-1" value={type} onChange={e => setType(e.target.value as LogType)}>
+            {Object.entries(PROJECT_LOG_TYPES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        <label className="min-w-[120px] flex-1 text-xs text-muted">สถานะงาน
+          <select className="input mt-1" value={status} onChange={e => setStatus(e.target.value as LogStatus)}>
+            {Object.entries(LOG_STATUS).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        <button type="button" className="btn btn-ghost" onClick={() => setShowDetail(v => !v)}>{showDetail ? "ซ่อนรายละเอียด" : "+ รายละเอียด"}</button>
+        <button type="submit" className="btn btn-primary" disabled={pending || !title.trim()}>{pending ? "กำลังบันทึก…" : "บันทึก"}</button>
+      </div>
+      {showDetail && <textarea className="input mt-3" value={detail} onChange={e => setDetail(e.target.value)} placeholder="รายละเอียดเพิ่มเติม (ถ้ามี)" aria-label="รายละเอียดเพิ่มเติม" />}
+    </form>
   );
 }
 

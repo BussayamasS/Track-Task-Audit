@@ -1,5 +1,7 @@
 "use client";
 
+import { celebratePet } from "@/components/PetCompanion";
+
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
@@ -34,6 +36,7 @@ export function Subtasks({ parent, kids, onOpen }: { parent: Log; kids: Log[]; o
     start(async () => {
       try {
         await setLogStatus(k.id, k.status === "done" ? "wip" : "done");
+        if (k.status !== "done") celebratePet();
         router.refresh();
       } catch (e) {
         toastError(e);

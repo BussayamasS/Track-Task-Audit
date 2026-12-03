@@ -98,11 +98,11 @@ export function DayNotes({ projectId, date, files, commits = [], onClose }: {
           {entries.map((e, i) => (
             <div key={e.id} className="rounded-2xl border border-line bg-surface-2/60 p-3">
               <div className="flex items-center gap-2">
-                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-accent-soft text-sm font-bold text-accent">{i + 1}</span>
+                <span className="grid h-8 min-w-8 shrink-0 place-items-center rounded-lg border border-line-2 bg-transparent px-1.5 font-mono text-sm font-bold tabular-nums text-ink">{String(i + 1).padStart(2, "0")}</span>
                 <input className="input" value={e.title} onChange={(ev) => patch(e.id, { title: ev.target.value })} placeholder="วันนี้ทำอะไร เช่น ปรับตารางผลตรวจให้เลื่อนบนมือถือ" aria-label={`ชื่อรายการ ${i + 1}`} />
                 <button type="button" className="btn btn-ghost btn-sm !px-1.5" onClick={() => remove(e.id)} aria-label={`ลบรายการ ${i + 1}`}><Trash2 size={15} /></button>
               </div>
-              <div className="mt-2 flex flex-wrap items-center gap-2 pl-9">
+              <div className="mt-2 flex flex-wrap items-center gap-2 sm:pl-10">
                 <select className="input !w-auto" value={e.type} onChange={(ev) => patch(e.id, { type: ev.target.value as LogType })} aria-label="ประเภท">
                   {Object.entries(PROJECT_LOG_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </select>

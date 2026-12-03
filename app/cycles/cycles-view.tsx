@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import { deleteItem, setItemStatus } from "@/app/actions";
 import { CycleDialog } from "@/components/CycleDialog";
+import type { TeamCycle } from "@/lib/cycle-group";
 import { ItemDialog } from "@/components/ItemDialog";
 import { TopicPopup } from "@/components/TopicDetail";
 import { isOpenTopic } from "@/components/items";
@@ -30,7 +31,7 @@ type Dialog =
   | null;
 type Tab = "cycle" | "remind" | "know";
 
-export function CyclesView({ cycles: allCycles, kinds, topics, template, reviews, notes }: { reviews: CycleReview[]; cycles: Cycle[]; kinds: CycleKind[]; topics: Topic[]; template: TemplateItem[]; notes: Note[] }) {
+export function CyclesView({ cycles: allCycles, kinds, topics, template, reviews, notes, teamCycles, sharedWith }: { reviews: CycleReview[]; cycles: Cycle[]; kinds: CycleKind[]; topics: Topic[]; template: TemplateItem[]; notes: Note[]; teamCycles: TeamCycle[]; sharedWith: Record<number, { id: number; name: string }[]> }) {
   const [kindFilter, setKindFilter] = useState<number | null>(null);
   const cycles = kindFilter == null ? allCycles : allCycles.filter((c) => c.kindId === kindFilter); // the cycle list; dialogs below get allCycles
   const [tab, setTab] = useState<Tab>("cycle");
@@ -189,6 +190,7 @@ export function CyclesView({ cycles: allCycles, kinds, topics, template, reviews
                     <h2 className="flex flex-wrap items-center gap-2 text-lg font-bold">
                       {c.label}
                       {kinds.length > 1 && <span className="chip">{kinds.find((k) => k.id === c.kindId)?.name}</span>}
+                      {sharedWith[c.id]?.length > 0 && <span className="chip" title="งวดร่วม: รายการตรวจเหมือนกันและอัปเดตตามกัน">ทำร่วมกับ {sharedWith[c.id].map((p) => p.name).join(", ")}</span>}
                       {c.id === cur?.id && <span className="pill pill-info">ปัจจุบัน</span>}
                       {!c.startDate && <span className="pill pill-warn">ยังไม่กำหนดวัน</span>}
                     </h2>
@@ -253,7 +255,7 @@ export function CyclesView({ cycles: allCycles, kinds, topics, template, reviews
       {dlg?.kind === "reportNotes" && <ReportNotesDialog cycleId={dlg.cycleId} title={dlg.title} reviews={reviews} onClose={() => setDlg(null)} />}
       {dlg?.kind === "noteView" && <NoteDetail note={dlg.note} cycles={allCycles} onEdit={() => setDlg({ kind: "note", note: dlg.note })} onClose={() => setDlg(null)} />}
       {dlg?.kind === "note" && <NoteDialog note={dlg.note} defaultKind={dlg.noteKind} defaultCycleId={dlg.cycleId} cycles={allCycles} tags={allTags} onClose={() => setDlg(null)} />}
-      {dlg?.kind === "cycle" && <CycleDialog cycle={dlg.cycle} kinds={kinds} template={template} onClose={() => setDlg(null)} />}
+      {dlg?.kind === "cycle" && <CycleDialog cycle={dlg.cycle} kinds={kinds} template={template} teamCycles={teamCycles} sharedWith={dlg.cycle ? sharedWith[dlg.cycle.id] ?? [] : []} onClose={() => setDlg(null)} />}
       {dlg?.kind === "item" && (
         <ItemDialog
           cycleId={dlg.cycle.id} item={dlg.item} parent={dlg.parent} depts={depts} topics={linkedTopics(dlg.item)}
