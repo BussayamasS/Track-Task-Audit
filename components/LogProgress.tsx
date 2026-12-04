@@ -6,10 +6,11 @@ import { useState, useTransition } from "react";
 import { addLogUpdate, deleteLogUpdate, editLogUpdate } from "@/app/actions";
 import { fmtShort, today } from "@/lib/dates";
 import type { Log } from "@/lib/types";
+import { MentionInput, MentionText } from "./MentionInput";
 import { toast, toastError } from "./ui";
 
 /** Dated progress lines of one piece of work, newest first, with a quick form to add the next one. */
-export function LogProgress({ log, linkedWith }: { log: Log; linkedWith?: string[] }) {
+export function LogProgress({ log, linkedWith, parentOwners }: { log: Log; linkedWith?: string[]; parentOwners?: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [at, setAt] = useState(today());
@@ -35,7 +36,7 @@ export function LogProgress({ log, linkedWith }: { log: Log; linkedWith?: string
         {linkedWith && linkedWith.length > 0 && <span className="ml-auto text-xs text-muted" title="ความคืบหน้า สถานะ เป้าหมายและวันเสร็จ อัปเดตตามกันทุกคน">ซิงก์กับ {linkedWith.join(", ")}</span>}
       </div>
       <form className="mb-4 rounded-xl border border-line bg-surface-2/60 p-3" onSubmit={(e) => { e.preventDefault(); run(() => addLogUpdate(log.id, at, text), "เพิ่มความคืบหน้าแล้ว", () => setText("")); }}>
-        <textarea className="input !min-h-[84px]" rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="วันนี้ทำอะไรไปบ้าง หรือมีสิ่งที่ต้องติดตาม?" aria-label="ความคืบหน้า" />
+        <MentionInput teamId={log.teamId} allowedOwners={log.owners || parentOwners || ""} className="input !min-h-[84px]" maxLength={2000} rows={3} value={text} onValueChange={setText} placeholder="วันนี้ทำอะไรไปบ้าง หรือมีสิ่งที่ต้องติดตาม?" aria-label="ความคืบหน้า" />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
           <label className="flex flex-wrap items-center gap-2 text-xs text-muted">วันที่อัปเดต
             <input className="input !w-auto !py-1.5" type="date" value={at} onChange={(e) => setAt(e.target.value)} aria-label="วันที่ของความคืบหน้า" required />
@@ -53,7 +54,7 @@ export function LogProgress({ log, linkedWith }: { log: Log; linkedWith?: string
               {editing?.id === u.id ? (
                 <form className="flex flex-wrap items-start gap-2" onSubmit={(e) => { e.preventDefault(); run(() => editLogUpdate(u.id, editing.at, editing.text), "แก้แล้ว", () => setEditing(null)); }}>
                   <input className="input !w-auto" type="date" value={editing.at} onChange={(e) => setEditing({ ...editing, at: e.target.value })} required />
-                  <textarea className="input min-w-0 flex-1 basis-56" rows={2} value={editing.text} onChange={(e) => setEditing({ ...editing, text: e.target.value })} autoFocus />
+                  <MentionInput teamId={log.teamId} allowedOwners={log.owners || parentOwners || ""} wrapperClassName="flex-1 basis-56" className="input" maxLength={2000} rows={2} value={editing.text} onValueChange={text => setEditing({ ...editing, text })} autoFocus />
                   <button type="submit" className="btn btn-primary btn-sm" disabled={pending || !editing.text.trim()}>บันทึก</button>
                   <button type="button" className="btn btn-sm" onClick={() => setEditing(null)}>ยกเลิก</button>
                 </form>
@@ -67,7 +68,7 @@ export function LogProgress({ log, linkedWith }: { log: Log; linkedWith?: string
                       <button type="button" className="btn btn-ghost btn-sm !px-1.5" aria-label="ลบความคืบหน้า" disabled={pending} onClick={() => { if (window.confirm("ลบความคืบหน้านี้?")) run(() => deleteLogUpdate(u.id), "ลบแล้ว"); }}><Trash2 size={13} /></button>
                     </span>
                   </div>
-                  <p className="text-[.92rem] leading-relaxed whitespace-pre-wrap break-words">{u.text}</p>
+                  <p className="text-[.92rem] leading-relaxed whitespace-pre-wrap break-words"><MentionText text={u.text} /></p>
                 </>
               )}
             </li>

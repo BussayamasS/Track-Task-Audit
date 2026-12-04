@@ -13,6 +13,8 @@ import { AttachmentGallery } from "./Attachments";
 import { LogProgress } from "./LogProgress";
 import { fmtMinutes } from "./items";
 import { Subtasks } from "./Subtasks";
+import { WorkShareButton } from "./WorkShare";
+import { WorkTypeToggle } from "./WorkTypeToggle";
 import { Modal, Pill, toast, toastError } from "./ui";
 
 export type WorkPerson = { id: number; name: string; username: string; emoji: string; avatarVer: number };
@@ -102,6 +104,8 @@ export function WorkDetail({ linkedWith, log, categories, cycles, people = [], k
           <div className="flex flex-wrap items-start justify-between gap-3">
             <h3 className="min-w-0 flex-1 basis-72 text-xl sm:text-[1.4rem] leading-snug font-bold break-words">{log.title}</h3>
             <div className="flex flex-wrap items-center gap-2">
+              <WorkShareButton id={log.id} rootId={log.parentId} teamId={log.teamId} className="btn" />
+              {log.parentId == null && log.projectId == null && <WorkTypeToggle logId={log.id} teamId={log.teamId} />}
               <select className="input !w-auto !py-2 text-sm" aria-label="สถานะงาน" value={log.status} disabled={pending} onChange={e => changeStatus(e.target.value)}>
                 {workStatusFor(log.status).map(status => <option key={status} value={status}>{LOG_STATUS[status][0]}</option>)}
               </select>
@@ -112,7 +116,7 @@ export function WorkDetail({ linkedWith, log, categories, cycles, people = [], k
 
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0 space-y-4">
-            <LogProgress log={log} linkedWith={linkedWith} />
+            <LogProgress log={log} linkedWith={linkedWith} parentOwners={parent?.owners} />
 
             <section className="rounded-2xl border border-line px-5 py-4">
               <h4 className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink"><StickyNote size={16} /> รายละเอียด</h4>

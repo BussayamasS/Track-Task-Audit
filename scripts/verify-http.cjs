@@ -50,7 +50,7 @@ async function run() {
     assert.ok(ready, `Production server did not become ready (${readinessDetail})`);
     const request = (url, options = {}) => fetch(base + url, { ...options, headers: { cookie: `${auth.SESSION_COOKIE}=${session}`, ...options.headers }, signal: AbortSignal.timeout(15000), redirect: "manual" });
     const guest = await fetch(`${base}/api/pets`, { redirect: "manual" }); assert.equal(guest.status, 401);
-    for (const route of ["/", "/board", "/board?tab=progress", "/log", "/projects", "/topics", "/cycles", "/team", "/profile", "/settings"]) {
+    for (const route of ["/", "/board", "/board?tab=shared", "/board?tab=progress", "/log", "/projects", "/topics", "/cycles", "/team", "/profile", "/settings"]) {
       const response = await request(route); assert.equal(response.status, 200, `${route} response`);
       const html = await response.text(); assert.ok(html.includes("Track Task"), `${route} missing expected layout`); assert.ok(!html.includes("NEXT_HTTP_ERROR_FALLBACK;500"), `${route} server render failed`);
       console.log(`PASS HTTP ${route}`);

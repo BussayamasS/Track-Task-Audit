@@ -8,7 +8,7 @@ function extraOf(l: Log): SharedExtra {
 }
 export function toShared(l: Log, all: Log[], cats: WorkCategory[]): SharedWork {
   return {
-    extra: extraOf(l),
+    extra: extraOf(l), teamId: l.teamId ?? null,
     logId: l.id, title: l.title.slice(0, 200), detail: l.detail.slice(0, 1500), status: l.status, date: l.date,
     category: cats.find((c) => c.id === l.categoryId)?.name ?? l.area ?? "",
     kids: all.filter((k) => k.parentId === l.id).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt).slice(0, 50).map((k) => ({ title: k.title.slice(0, 200), status: k.status, date: k.date })),
@@ -54,7 +54,9 @@ export function resyncShared(userId: number) {
     const l = logs.get(p.sourceLogId!);
     if (!l) continue;
     const w = toShared(l, all, cats);
-    if (w.title !== p.title || w.detail !== p.body || w.status !== p.status || w.category !== p.category || w.date !== p.date || JSON.stringify(w.kids) !== JSON.stringify(p.kids) || JSON.stringify(w.extra) !== JSON.stringify(p.extra)) work.push(w);
+    // Changing a team task to personal must not broaden an already shared post's audience.
+    if (w.teamId == null && p.teamId != null) w.teamId = p.teamId;
+    if (w.teamId !== p.teamId || w.title !== p.title || w.detail !== p.body || w.status !== p.status || w.category !== p.category || w.date !== p.date || JSON.stringify(w.kids) !== JSON.stringify(p.kids) || JSON.stringify(w.extra) !== JSON.stringify(p.extra)) work.push(w);
   }
   if (work.length) syncShared(userId, work, []);
 }

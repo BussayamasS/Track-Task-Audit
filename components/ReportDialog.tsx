@@ -11,9 +11,12 @@ export function buildReport(logs: Log[], topics: Topic[], projects: Project[], f
     .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
   const out = [`สรุปงาน ${fmtShort(from)} – ${fmtFull(to)}`, ""];
   const byP = new Map<string, Log[]>();
-  ls.forEach((l) => byP.set(String(l.projectId ?? ""), [...(byP.get(String(l.projectId ?? "")) ?? []), l]));
+  ls.forEach((l) => {
+    const group = l.projectId != null ? String(l.projectId) : l.teamId != null ? "team" : "personal";
+    byP.set(group, [...(byP.get(group) ?? []), l]);
+  });
   byP.forEach((items, k) => {
-    out.push("■ " + (projects.find((p) => String(p.id) === k)?.name ?? "งานทั่วไป"));
+    out.push("■ " + (k === "team" ? "งานทีม" : k === "personal" ? "งานส่วนตัว" : projects.find((p) => String(p.id) === k)?.name ?? "โปรเจกต์"));
     const areas = new Map<string, Log[]>();
     items.forEach((l) => areas.set(l.area || "ทั่วไป", [...(areas.get(l.area || "ทั่วไป") ?? []), l]));
     areas.forEach((al, a) => {

@@ -27,12 +27,12 @@ export function SettingsView({ appearance, wallpaper, template, kinds, dbPath, c
   };
   return (
     <>
-      <PageHead title="ตั้งค่า" sub="โปรเจกต์เว็บ หมวดงานทั่วไป แม่แบบขั้นตอนของงวดงาน และการสำรองข้อมูล" />
+      <PageHead title="ตั้งค่า" sub="โปรเจกต์เว็บ หมวดงานส่วนตัวและงานทีม แม่แบบขั้นตอนของงวดงาน และการสำรองข้อมูล" />
       <AppearanceSettings initial={appearance} wallpaper={wallpaper} />
       <WallpaperSettings initial={wallpaper} />
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <section className="panel">
-          <header className="mb-1"><h2 className="text-lg font-bold">หมวดงานทั่วไป</h2></header>
+        <header className="mb-1"><h2 className="text-lg font-bold">หมวดงานส่วนตัวและงานทีม</h2></header>
           <CategoryEditor key={categories.map((c) => c.id + c.name + c.color).join(",")} categories={categories} counts={catCounts} />
         </section>
         <section className="panel">

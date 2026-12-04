@@ -49,7 +49,7 @@ try {
   }
   const sharedFile = path.join(copy, "shared.db");
   const oldShared = fs.existsSync(sharedFile) ? new DatabaseSync(sharedFile, { readOnly: true }) : null;
-  const expected = oldShared ? counts(oldShared, ["posts", "note_images", "cycle_members", "task_members"]) : {};
+  const expected = oldShared ? counts(oldShared, ["posts", "note_images", "note_comments", "notifications", "cycle_members", "task_members"]) : {};
   oldShared?.close(); shared.listPosts(); checkIntegrity(globalThis.__ttShared);
   for (const [table, count] of Object.entries(expected)) assert.equal(rows(globalThis.__ttShared, table), count, `Migration changed record count in ${table}`);
   console.log(`PASS: ${copied.length} database copies checked, ${users.length} accounts migrated, existing primary records preserved.`);

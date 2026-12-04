@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { getUser, listUsers } from "./auth";
+import { getUser, listTeams, listUsers } from "./auth";
 import { readHandle, writeHandle } from "./db";
 import { addTaskMember, removeTaskMember, taskMembersOf, taskMembershipsOf } from "./shared";
 
@@ -10,14 +10,15 @@ import { addTaskMember, removeTaskMember, taskMembersOf, taskMembershipsOf } fro
  * Like cycles worked together, everybody keeps their OWN copy of the task in their own database; the copies are tied by a
  * group key (logs.group_key, members listed in shared.db), and the dated progress lines carry a sync_key. After a change,
  * pushAllTasks() copies the progress lines and the shared facts (status, target date, finish date, owners, project) into the
- * other owners' copies, so one person adding a progress line shows it to all. Title, detail, start date, minutes, pictures
- * and subtasks stay personal. (Title and category are shared too, so every owner's sheet row reads the same.)
+ * other owners' copies, so one person adding a progress line shows it to all. Team tasks also share detail, start date
+ * and reference. Minutes, pictures and subtasks stay personal. Title and category are shared for all linked tasks.
  *
  * A task is linked when its "ผู้รับผิดชอบ" names other accounts: they get a copy made for them. Names are matched to
  * accounts by user name or display name.
  */
 type Row = Record<string, unknown>;
-const TASK_COLS = ["title", "status", "done_date", "target_date", "proj", "owners", "priority"] as const;
+const TASK_COLS = ["title", "status", "done_date", "target_date", "proj", "owners", "priority", "team_id"] as const;
+const TEAM_TASK_COLS = [...TASK_COLS, "date", "detail", "ref"] as const;
 const UPD_COLS = ["at", "text"] as const;
 const key = () => crypto.randomBytes(12).toString("hex");
 const val = (v: unknown) => (v ?? null) as string | number | null;
@@ -84,11 +85,11 @@ function copyTo(sh: DatabaseSync, log: Row, userId: number, group: string): numb
   const th = writeHandle(userId);
   const cat = log.area ? (th.prepare("SELECT id, name FROM work_categories WHERE name = ? COLLATE NOCASE").get(String(log.area)) as Row | undefined) : undefined;
   const id = inTx(th, () => {
-    const lid = Number(th.prepare(`INSERT INTO logs (date, project_id, area, type, title, detail, status, ref, category_id, target_date, done_date, proj, owners, priority, group_key, created_at, updated_at)
-      VALUES (?,NULL,?,'other',?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    const lid = Number(th.prepare(`INSERT INTO logs (date, project_id, area, type, title, detail, status, ref, category_id, target_date, done_date, proj, owners, priority, group_key, created_at, updated_at, team_id)
+      VALUES (?,NULL,?,'other',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       String(log.date), String(cat?.name ?? log.area ?? ""), String(log.title), String(log.detail ?? ""), String(log.status), String(log.ref ?? ""),
       cat ? Number(cat.id) : null, String(log.target_date ?? ""), String(log.done_date ?? ""), String(log.proj ?? ""), String(log.owners ?? ""), String(log.priority ?? ""), group,
-      Number(log.created_at), Number(log.updated_at)).lastInsertRowid);
+      Number(log.created_at), Number(log.updated_at), val(log.team_id)).lastInsertRowid);
     mirrorUpdates(sh, Number(log.id), th, lid);
     if (log.area && !cat) setCategoryByName(th, lid, String(log.area));
     return lid;
@@ -102,7 +103,8 @@ export function linkTask(meId: number, logId: number) {
   const h = writeHandle(meId);
   const log = h.prepare("SELECT * FROM logs WHERE id=? AND project_id IS NULL AND parent_id IS NULL").get(logId) as Row | undefined;
   if (!log) return;
-  const want = ownerIds(String(log.owners ?? "")).filter(id => id !== meId);
+  const team = log.team_id == null ? undefined : listTeams().find(t => t.id === Number(log.team_id));
+  const want = ownerIds(String(log.owners ?? "")).filter(id => id !== meId && (log.team_id == null || team?.memberIds.includes(id)));
   if (!want.length) return;
   const group = log.group_key ? String(log.group_key) : key();
   const members = taskMembersOf(group);
@@ -152,15 +154,18 @@ function pushTask(srcId: number, logId: number, group: string, only?: number) {
   ensureUpdateKeys(sh, logId);
   for (const m of taskMembersOf(group)) {
     if (m.userId === srcId || (only != null && m.userId !== only)) continue;
+    if (mine.team_id != null && !listTeams().some(t => t.id === Number(mine.team_id) && t.memberIds.includes(m.userId))) continue;
     const th = writeHandle(m.userId);
     const theirs = th.prepare("SELECT * FROM logs WHERE id=?").get(m.logId) as Row | undefined;
     if (!theirs) { removeTaskMember(group, m.userId); continue; }
     if (Number(theirs.updated_at ?? 0) > Number(mine.updated_at ?? 0)) continue;
+    const columns = mine.team_id == null ? TASK_COLS : TEAM_TASK_COLS;
     inTx(th, () => {
-      if (TASK_COLS.some((c) => String(theirs[c] ?? "") !== String(mine[c] ?? ""))) {
-        th.prepare(`UPDATE logs SET ${TASK_COLS.map((c) => c + "=?").join(", ")} WHERE id=?`).run(...TASK_COLS.map((c) => val(mine[c])), m.logId);
+      if (columns.some((c) => String(theirs[c] ?? "") !== String(mine[c] ?? ""))) {
+        th.prepare(`UPDATE logs SET ${columns.map((c) => c + "=?").join(", ")} WHERE id=?`).run(...columns.map((c) => val(mine[c])), m.logId);
       }
       if (String(theirs.area ?? "").toLowerCase() !== String(mine.area ?? "").toLowerCase()) setCategoryByName(th, m.logId, String(mine.area ?? ""));
+      th.prepare("UPDATE logs SET team_id=? WHERE parent_id=?").run(val(mine.team_id), m.logId);
       mirrorUpdates(sh, logId, th, m.logId);
       th.prepare("UPDATE logs SET updated_at=? WHERE id=?").run(Number(mine.updated_at ?? 0), m.logId);
     });
@@ -187,9 +192,9 @@ function catchUpAssignments(meId: number) {
   for (const user of listUsers()) {
     if (user.id === meId) continue;
     try {
-      const rows = readHandle(user.id).prepare("SELECT id, owners, group_key FROM logs WHERE project_id IS NULL AND parent_id IS NULL AND trim(owners) <> ''").all() as Row[];
+      const rows = readHandle(user.id).prepare("SELECT id, owners, group_key, team_id FROM logs WHERE project_id IS NULL AND parent_id IS NULL AND trim(owners) <> ''").all() as Row[];
       for (const row of rows) {
-        if (!isNamed(row.owners) || (row.group_key && linked.has(String(row.group_key)))) continue;
+        if ((row.team_id != null && !listTeams().some(t => t.id === Number(row.team_id) && t.memberIds.includes(meId))) || !isNamed(row.owners) || (row.group_key && linked.has(String(row.group_key)))) continue;
         linkTask(user.id, Number(row.id));
         for (const membership of taskMembershipsOf(meId)) linked.add(membership.group);
       }

@@ -4,7 +4,7 @@ import path from "node:path";
 import { CHECK_ITEMS, CHECK_PARENT, CHECK_RENAMES, OLD_CHECK_ITEMS, OLD_CHECK_PARENT, OLD_CHECK_TITLES, OLD_DEFAULT_TITLES, PRE_GROUP, PREV_M9_TITLES, TEMPLATE_SEED, TIMELINE_SEED } from "./template-seed";
 import { REVIEW_TOPICS } from "./types";
 import { addDays } from "./dates";
-import { current, dbHandles, userDbFile, userDir } from "./auth";
+import { createTeam, current, dbHandles, listTeams, userDbFile, userDir } from "./auth";
 import type { Attachment, AttachmentOwner, Cycle, CycleKind, CycleItem, Log, LogUpdate, Note, Project, TemplateItem, Topic, TopicUpdate, WorkCategory } from "./types";
 
 
@@ -326,6 +326,14 @@ function migrateSteps(db: DatabaseSync) {
   if (v < 21) db.exec(`CREATE TABLE IF NOT EXISTS custom_pets (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 76, motion TEXT NOT NULL DEFAULT 'walk', mime TEXT NOT NULL, image BLOB NOT NULL, updated_at INTEGER NOT NULL); PRAGMA user_version = 21;`);
   if (v < 22) db.exec(`CREATE TABLE IF NOT EXISTS workspace_wallpaper (id INTEGER PRIMARY KEY CHECK(id=1), mime TEXT NOT NULL, image BLOB NOT NULL, opacity INTEGER NOT NULL, blur INTEGER NOT NULL, updated_at INTEGER NOT NULL); PRAGMA user_version = 22;`);
   if (v < 23) db.exec(`CREATE TABLE IF NOT EXISTS workspace_appearance (id INTEGER PRIMARY KEY CHECK(id=1), color TEXT NOT NULL, glass_opacity INTEGER NOT NULL, glass_blur INTEGER NOT NULL); PRAGMA user_version = 23;`);
+  if (v < 24) {
+    db.exec("ALTER TABLE logs ADD COLUMN team_id INTEGER");
+    if (db.prepare("SELECT 1 FROM logs WHERE project_id IS NULL LIMIT 1").get()) {
+      const legacyTeam = listTeams().find(t => t.name.trim().toLowerCase() === "m-flow audit")?.id ?? createTeam("M-Flow Audit", "🐷");
+      db.prepare("UPDATE logs SET team_id=? WHERE project_id IS NULL").run(legacyTeam);
+    }
+    db.exec("PRAGMA user_version = 24");
+  }
 }
 
 function migrateV1(db: DatabaseSync) {
@@ -388,7 +396,7 @@ function open(userId: number): DatabaseSync {
   }
 }
 
-const DB_SCHEMA = 23; // the newest user_version migrate() knows
+const DB_SCHEMA = 24; // the newest user_version migrate() knows
 // A handle outlives a hot reload or a server left running across an update, so remember how far it was migrated.
 const migratedTo = ((globalThis as unknown as { __ttMig?: Map<number, number> }).__ttMig ??= new Map<number, number>());
 export const writeHandle = (id: number) => {
@@ -401,8 +409,8 @@ export const writeHandle = (id: number) => {
 /** A read-only connection: whatever the code does, nothing can be written to somebody else's work. */
 export const readHandle = (id: number) => {
   let h = dbHandles.ro.get(id);
+  writeHandle(id); // makes sure the file exists and is migrated
   if (!h) {
-    writeHandle(id); // makes sure the file exists and is migrated
     h = new DatabaseSync(userDbFile(id), { readOnly: true });
     h.exec("PRAGMA busy_timeout = 5000;");
     dbHandles.ro.set(id, h);
@@ -448,7 +456,7 @@ const toProject = (r: Row): Project => ({
   color: s(r.color), repoPath: r.repo_path ? path.resolve(process.env.TRACK_TASK_REPO_ROOT || process.cwd(), s(r.repo_path)) : "", note: s(r.note), sort: Number(r.sort),
 });
 const toLog = (r: Row): Log => ({
-  id: Number(r.id), date: s(r.date), projectId: nOrNull(r.project_id), area: s(r.area),
+  id: Number(r.id), date: s(r.date), projectId: nOrNull(r.project_id), teamId: nOrNull(r.team_id), area: s(r.area),
   type: s(r.type) as Log["type"], title: s(r.title), detail: s(r.detail),
   status: s(r.status) as Log["status"], ref: s(r.ref),
   categoryId: nOrNull(r.category_id), minutes: nOrNull(r.minutes), cycleId: nOrNull(r.cycle_id), parentId: nOrNull(r.parent_id), attachCount: 0,

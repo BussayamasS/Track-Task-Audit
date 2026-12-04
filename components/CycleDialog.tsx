@@ -7,6 +7,7 @@ import type { TeamCycle } from "@/lib/cycle-group";
 import { monthLabel, prevMonth, today } from "@/lib/dates";
 import type { Cycle, CycleKind, TemplateItem } from "@/lib/types";
 import { Field, FormFoot, Modal, Row, toast, toastError } from "./ui";
+import { WorkShareButton } from "./WorkShare";
 
 export function CycleDialog({ cycle, kinds, template, teamCycles = [], sharedWith = [], onClose }: { cycle?: Cycle | null; kinds: CycleKind[]; template: TemplateItem[]; teamCycles?: TeamCycle[]; sharedWith?: { id: number; name: string }[]; onClose: () => void }) {
   const router = useRouter();
@@ -96,6 +97,7 @@ export function CycleDialog({ cycle, kinds, template, teamCycles = [], sharedWit
 
   return (
     <Modal title={cycle ? "แก้ไขงวด" : "งวดใหม่"} onClose={onClose}>
+      {cycle && <div className="mx-5 mt-4"><WorkShareButton id={cycle.id} kind="cycle" /></div>}
       {!cycle && teamCycles.length > 0 && (
         <div className="mx-5 mt-4 flex flex-col gap-2 rounded-xl border border-line bg-surface-2 px-3.5 py-3 text-sm">
           <span className="font-semibold text-ink">ทำงวดเดียวกับเพื่อนร่วมทีม</span>

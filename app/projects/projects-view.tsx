@@ -10,6 +10,7 @@ import { localFolderSupported, rememberLocalFolder, savedFolderBinding, type Loc
 import { ProjectDialog } from "@/components/ProjectDialog";
 import { CommitImport } from "@/components/CommitImport";
 import { LogDialog } from "@/components/LogDialog";
+import { WorkShareButton } from "@/components/WorkShare";
 import { Empty, PageHead, Pill, toast, toastError, uniq } from "@/components/ui";
 import { today, addDays, fmtDay } from "@/lib/dates";
 import { LOG_STATUS, PROJECT_LOG_TYPES, PROJECT_LOG_GROUPS } from "@/lib/types";
@@ -477,6 +478,7 @@ function ProgressRow({ log, folderTitle, onOpen, onStatus, disabled }: {
       <select className="status-select" data-s={log.status} aria-label={"สถานะ " + log.title} value={log.status} disabled={disabled} onChange={e => onStatus(log, e.target.value)}>
         {Object.entries(LOG_STATUS).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
       </select>
+      <WorkShareButton id={log.id} />
     </div>
   );
 }

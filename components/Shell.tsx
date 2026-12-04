@@ -7,6 +7,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { Cycle, WorkCategory } from "@/lib/types";
 import { emojify } from "@/lib/emoji";
 import type { WorkPerson } from "./WorkDetail";
+import { HeaderNotificationProvider } from "./HeaderNotification";
+import { NotificationButton, NotificationModal, useNotificationCenter } from "./NotificationCenter";
 import { WorkDialog } from "./WorkDialog";
 import { ThemeToggle } from "./ThemeToggle";
 import { PetCompanion } from "./PetCompanion";
@@ -17,13 +19,13 @@ import { logout, stopViewing } from "@/app/auth-actions";
 import { useRouter } from "next/navigation";
 
 const GROUPS: { label: string; items: { href: string; label: string; icon: LucideIcon }[] }[] = [
-  { label: "ส่วนกลาง", items: [{ href: "/board", label: "หน้ารวม", icon: LayoutGrid }] },
+  { label: "ส่วนกลาง", items: [{ href: "/board", label: "Workspace", icon: LayoutGrid }] },
   {
     label: "งานของฉัน",
     items: [
       { href: "/", label: "วันนี้", icon: LayoutDashboard },
       { href: "/projects", label: "โปรเจกต์เว็บ", icon: FolderCode },
-      { href: "/log", label: "บันทึกงาน", icon: ClipboardList },
+      { href: "/log", label: "งานของฉัน", icon: ClipboardList },
     ],
   },
   {
@@ -37,6 +39,7 @@ const GROUPS: { label: string; items: { href: string; label: string; icon: Lucid
 ];
 
 export function Shell({ children, categories, cycles, dueCount, me, viewing, people, projectOptions, categoryOptions, ownerOptions, isUat = false }: { isUat?: boolean; children: ReactNode; categories: WorkCategory[]; cycles: Cycle[]; dueCount: number; me: User; viewing: User | null; people: WorkPerson[]; projectOptions: string[]; categoryOptions: string[]; ownerOptions: string[] }) {
+  const notifications = useNotificationCenter(me.id);
   const path = usePathname();
   const router = useRouter();
   const leaveView = async () => {
@@ -147,6 +150,7 @@ export function Shell({ children, categories, cycles, dueCount, me, viewing, peo
             </Link>
           ))}
         </nav>
+        <NotificationButton center={notifications} compact />
         <button type="button" className="btn btn-ghost btn-sm ml-auto shrink-0 !px-2" title="ออกจากระบบ" aria-label="ออกจากระบบ" onClick={() => logout()}><LogOut size={16} /></button>
       </header>
 
@@ -158,9 +162,10 @@ export function Shell({ children, categories, cycles, dueCount, me, viewing, peo
             <button type="button" className="btn btn-sm" onClick={leaveView}>กลับไปงานของฉัน</button>
           </div>
         )}
-        <div className="w-full">{children}</div>
+        <HeaderNotificationProvider button={<NotificationButton center={notifications} compact />}><div className="w-full">{children}</div></HeaderNotificationProvider>
       </main>
       {quick && <WorkDialog defaultOwner={me.name} people={people} projectOptions={projectOptions} categoryOptions={categoryOptions} ownerOptions={ownerOptions} categories={categories} cycles={cycles} onClose={() => setQuick(false)} />}
+      <NotificationModal center={notifications} people={people} />
       <PetCompanion userId={me.id} />
       <Toaster />
     </div>

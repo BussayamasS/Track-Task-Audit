@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import { deleteItem, setItemStatus } from "@/app/actions";
 import { CycleDialog } from "@/components/CycleDialog";
+import { WorkShareButton } from "@/components/WorkShare";
 import type { TeamCycle } from "@/lib/cycle-group";
 import { ItemDialog } from "@/components/ItemDialog";
 import { TopicPopup } from "@/components/TopicDetail";
@@ -202,6 +203,7 @@ export function CyclesView({ cycles: allCycles, kinds, topics, template, reviews
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-sm text-muted">{st.big} {st.text}</span>
+                    <WorkShareButton id={c.id} kind="cycle" />
                     <button className="btn btn-sm" onClick={() => setDlg({ kind: "cycle", cycle: c })}>แก้ไขงวด</button>
                   </div>
                 </div>

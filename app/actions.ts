@@ -2,11 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { current, enter, requireAdmin } from "@/lib/auth";
+import { current, enter, listTeams, requireAdmin } from "@/lib/auth";
+import { notifyTaskChange } from "@/lib/notifications";
+import { taskMembersOf } from "@/lib/shared";
 import { resyncShared } from "@/lib/share-sync";
 import { joinCycle, leaveCycle, pushAll } from "@/lib/cycle-group";
-import { leaveTask, linkTask, pushAllTasks, relinkTask } from "@/lib/task-group";
-import { db, getProject, listCycleReviews, listCycles, listLogs, listProjects, listTemplate, listTopics, listWorkCategories, purgeAttachments, tx } from "@/lib/db";
+import { leaveTask, linkTask, ownerIds, pullTasksQuietly, pushAllTasks, relinkTask } from "@/lib/task-group";
+import { db, getProject, listCycleReviews, listCycles, listLogs, listProjects, listTemplate, listTopics, listWorkCategories, purgeAttachments, readHandle, tx } from "@/lib/db";
 import { listCommits, scanRepos } from "@/lib/git";
 import { folderActivity, uploadActivity, type DayActivity } from "@/lib/folder";
 import { fileDiff } from "@/lib/gitchanges";
@@ -71,6 +73,7 @@ export interface WorkInput {
   title: string;
   categoryId: number | null;
   categoryName?: string;
+  teamId?: number | null;
   status: string;
   minutes: number | null;
   cycleId: number | null;
@@ -93,7 +96,7 @@ export async function saveWork(input: WorkInput): Promise<number> {
   const mins = Number(input.minutes);
   const parentId = idOrNull(input.parentId);
   if (parentId) {
-    const p = db.prepare("SELECT id, parent_id, project_id FROM logs WHERE id=?").get(parentId) as { id: number; parent_id: number | null; project_id: number | null } | undefined;
+    const p = db.prepare("SELECT id, parent_id, project_id, team_id FROM logs WHERE id=?").get(parentId) as { id: number; parent_id: number | null; project_id: number | null; team_id: number | null } | undefined;
     if (!p || p.project_id != null || p.parent_id != null || parentId === input.id) throw new Error("เลือกงานใหญ่ไม่ถูกต้อง (งานย่อยทำได้ชั้นเดียว)");
     if (input.id && db.prepare("SELECT 1 FROM logs WHERE parent_id=?").get(input.id)) throw new Error("งานนี้มีงานย่อยอยู่แล้ว จึงเป็นงานย่อยของงานอื่นไม่ได้");
   }
@@ -102,7 +105,18 @@ export async function saveWork(input: WorkInput): Promise<number> {
   // a finished piece of work has a finish day: the one given, else the day it was done
   const doneDate = status === "done" ? date(input.doneDate) || day : date(input.doneDate);
   const now = Date.now();
-  const previous = input.id ? db.prepare("SELECT owners FROM logs WHERE id=? AND project_id IS NULL").get(input.id) as { owners: string } | undefined : undefined;
+  const previous = input.id ? db.prepare("SELECT owners, team_id, group_key FROM logs WHERE id=? AND project_id IS NULL").get(input.id) as { owners: string; team_id: number | null; group_key: string | null } | undefined : undefined;
+  const inherited = parentId ? (db.prepare("SELECT team_id FROM logs WHERE id=?").get(parentId) as { team_id: number | null }).team_id : null;
+  const teamId = parentId ? inherited : input.teamId === undefined ? previous?.team_id ?? null : input.teamId;
+  const teams = listTeams();
+  if (previous?.team_id != null && !teams.some(t => t.id === previous.team_id && t.memberIds.includes(me.id))) throw new Error("ไม่มีสิทธิ์แก้ไขงานทีมนี้");
+  if (teamId != null && !teams.some(t => t.id === teamId && t.memberIds.includes(me.id))) throw new Error("กรุณาเลือกทีมที่เป็นสมาชิก");
+  if (previous?.team_id != null && teamId !== previous.team_id) throw new Error("งานทีมต้องอยู่ในทีมเดิม");
+  if (teamId != null && (previous?.team_id !== teamId || previous?.owners !== str(input.owners, 200))) {
+    const memberIds = teams.find(t => t.id === teamId)?.memberIds ?? [];
+    const existing = previous?.group_key && previous.team_id == null ? taskMembersOf(previous.group_key).map(m => m.userId) : [];
+    if ([...ownerIds(str(input.owners, 200)), ...existing].some(id => !memberIds.includes(id))) throw new Error("ผู้รับผิดชอบร่วมต้องเป็นสมาชิกทีมที่เลือก");
+  }
   const savedId = tx(() => {
     let cat = idOrNull(input.categoryId) ? db.prepare("SELECT id, name FROM work_categories WHERE id=?").get(Number(input.categoryId)) as { id: number; name: string } | undefined : undefined;
     if (input.categoryName !== undefined) {
@@ -123,14 +137,15 @@ export async function saveWork(input: WorkInput): Promise<number> {
     ] as const;
 
     if (input.id) {
-      const updated = db.prepare("UPDATE logs SET date=?, area=?, title=?, detail=?, status=?, ref=?, category_id=?, minutes=?, cycle_id=?, parent_id=?, target_date=?, done_date=?, proj=?, owners=?, priority=?, updated_at=? WHERE id=? AND project_id IS NULL")
-        .run(...vals, now, input.id);
+      const updated = db.prepare("UPDATE logs SET date=?, area=?, title=?, detail=?, status=?, ref=?, category_id=?, minutes=?, cycle_id=?, parent_id=?, target_date=?, done_date=?, proj=?, owners=?, priority=?, team_id=?, updated_at=? WHERE id=? AND project_id IS NULL")
+        .run(...vals, teamId, now, input.id);
       if (!updated.changes) throw new Error("ไม่พบงานที่ต้องการแก้ไข");
     } else {
-      db.prepare("INSERT INTO logs (date, project_id, area, type, title, detail, status, ref, category_id, minutes, cycle_id, parent_id, target_date, done_date, proj, owners, priority, created_at, updated_at) VALUES (?,NULL,?, 'other', ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-        .run(...vals, now, now);
+      db.prepare("INSERT INTO logs (date, project_id, area, type, title, detail, status, ref, category_id, minutes, cycle_id, parent_id, target_date, done_date, proj, owners, priority, team_id, created_at, updated_at) VALUES (?,NULL,?, 'other', ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(...vals, teamId, now, now);
     }
     const id = input.id ?? (db.prepare("SELECT last_insert_rowid() AS id").get() as { id: number }).id;
+    if (!parentId) db.prepare("UPDATE logs SET team_id=? WHERE parent_id=?").run(teamId, id);
     const progress = str(input.progressText, 2000);
     if (progress) {
       db.prepare("INSERT INTO log_updates (log_id, at, text) VALUES (?,?,?)").run(id, date(input.progressDate) || today(), progress);
@@ -142,7 +157,39 @@ export async function saveWork(input: WorkInput): Promise<number> {
     else linkTask(me.id, savedId);
   } catch { /* linking owners is a side effect: never fail the save */ }
   refresh();
+  notifyTaskChange(me.id, me.id, savedId, "assignment", previous?.owners ?? "", str(input.owners, 200));
+  if (str(input.progressText, 2000)) notifyTaskChange(me.id, me.id, savedId, "progress_mention", "", str(input.progressText, 2000));
   return savedId;
+}
+
+/** Change where a saved task is displayed without recreating it or editing its fields. */
+export async function setWorkTeam(logId: number, teamId: number | null) {
+  const { me } = enter(await cookies(), true);
+  pullTasksQuietly(me.id, null);
+  const log = db.prepare("SELECT id, team_id, group_key, owners, updated_at FROM logs WHERE id=? AND project_id IS NULL AND parent_id IS NULL").get(logId) as { id: number; team_id: number | null; group_key: string | null; owners: string; updated_at: number } | undefined;
+  if (!log) throw new Error("ไม่พบงานหลัก");
+  const teams = listTeams();
+  const oldTeam = teams.find(t => t.id === log.team_id);
+  const newTeam = teams.find(t => t.id === teamId);
+  if (log.team_id != null && !oldTeam?.memberIds.includes(me.id)) throw new Error("ไม่มีสิทธิ์แก้ไขงานทีมนี้");
+  if (teamId != null && !newTeam?.memberIds.includes(me.id)) throw new Error("กรุณาเลือกทีมที่เป็นสมาชิก");
+  if (log.team_id === teamId) return;
+  if (log.team_id != null && teamId != null) throw new Error("กรุณาเปลี่ยนเป็นงานส่วนตัวก่อนเลือกทีมใหม่");
+  const members = log.group_key ? taskMembersOf(log.group_key) : [];
+  const scope = newTeam ?? oldTeam;
+  if (scope && [...ownerIds(log.owners), ...members.map(m => m.userId)].some(id => !scope.memberIds.includes(id))) throw new Error("กรุณาตรวจสอบผู้รับผิดชอบให้เป็นสมาชิกทีมก่อนเปลี่ยนประเภทงาน");
+  let updatedAt = Math.max(Date.now(), log.updated_at + 1);
+  for (const member of members) {
+    const row = readHandle(member.userId).prepare("SELECT updated_at FROM logs WHERE id=?").get(member.logId) as { updated_at: number } | undefined;
+    if (row) updatedAt = Math.max(updatedAt, row.updated_at + 1);
+  }
+  tx(() => {
+    db.prepare("UPDATE logs SET team_id=?, updated_at=? WHERE id=? OR parent_id=?").run(teamId, updatedAt, logId, logId);
+  });
+  if (teamId != null) {
+    try { linkTask(me.id, logId); } catch (error) { console.error("task linking", error); }
+  }
+  refresh();
 }
 
 /** Create or edit a category; returns its id. A new name that already exists returns the existing one. */
@@ -190,22 +237,25 @@ export async function setLogStatus(id: number, status: string) {
 
 /** Add one dated line of progress to a piece of work (the date defaults to today). */
 export async function addLogUpdate(logId: number, at: string, text: string) {
-  enter(await cookies(), true);
+  const { me } = enter(await cookies(), true);
   const t = str(text, 2000);
   if (!t) throw new Error("ใส่ความคืบหน้าก่อน");
   if (!db.prepare("SELECT 1 FROM logs WHERE id=?").get(logId)) throw new Error("ไม่พบงานนี้");
   db.prepare("INSERT INTO log_updates (log_id, at, text) VALUES (?,?,?)").run(logId, date(at) || today(), t);
   db.prepare("UPDATE logs SET updated_at=? WHERE id=?").run(Date.now(), logId);
   refresh();
+  notifyTaskChange(me.id, me.id, logId, "progress_mention", "", t);
 }
 
 export async function editLogUpdate(id: number, at: string, text: string) {
-  enter(await cookies(), true);
+  const { me } = enter(await cookies(), true);
+  const previous = db.prepare("SELECT log_id, text FROM log_updates WHERE id=?").get(id) as { log_id: number; text: string } | undefined;
   const t = str(text, 2000);
   if (!t) throw new Error("ใส่ความคืบหน้าก่อน");
   db.prepare("UPDATE log_updates SET at=?, text=? WHERE id=?").run(date(at) || today(), t, id);
   db.prepare("UPDATE logs SET updated_at=? WHERE id=(SELECT log_id FROM log_updates WHERE id=?)").run(Date.now(), id);
   refresh();
+  if (previous) notifyTaskChange(me.id, me.id, previous.log_id, "progress_mention", previous.text, t);
 }
 
 export async function deleteLogUpdate(id: number) {
@@ -220,13 +270,13 @@ export async function addSubtask(parentId: number, title: string): Promise<numbe
   enter(await cookies(), true);
   const t = str(title, 300);
   if (!t) throw new Error("ต้องใส่ชื่องานย่อย");
-  const p = db.prepare("SELECT id, parent_id, project_id, area, category_id, cycle_id FROM logs WHERE id=?").get(parentId) as
-    | { id: number; parent_id: number | null; project_id: number | null; area: string; category_id: number | null; cycle_id: number | null }
+  const p = db.prepare("SELECT id, parent_id, project_id, area, category_id, cycle_id, team_id FROM logs WHERE id=?").get(parentId) as
+    | { id: number; parent_id: number | null; project_id: number | null; area: string; category_id: number | null; cycle_id: number | null; team_id: number | null }
     | undefined;
-  if (!p || p.project_id != null || p.parent_id != null) throw new Error("เพิ่มงานย่อยได้เฉพาะในงานใหญ่ของงานทั่วไป");
+  if (!p || p.project_id != null || p.parent_id != null) throw new Error("เพิ่มงานย่อยได้เฉพาะในงานใหญ่ของงานส่วนตัวหรืองานทีม");
   const now = Date.now();
-  const r = db.prepare("INSERT INTO logs (date, project_id, area, type, title, detail, status, ref, category_id, minutes, cycle_id, parent_id, created_at, updated_at) VALUES (?,NULL,?,'other',?,'','wip','',?,NULL,?,?,?,?)")
-    .run(today(), p.area, t, p.category_id, p.cycle_id, p.id, now, now);
+  const r = db.prepare("INSERT INTO logs (date, project_id, area, type, title, detail, status, ref, category_id, minutes, cycle_id, parent_id, team_id, created_at, updated_at) VALUES (?,NULL,?,'other',?,'','wip','',?,NULL,?,?,?,?,?)")
+    .run(today(), p.area, t, p.category_id, p.cycle_id, p.id, p.team_id, now, now);
   refresh();
   return Number(r.lastInsertRowid);
 }

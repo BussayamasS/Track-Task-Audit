@@ -12,10 +12,20 @@ type ChoiceProps = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "defaul
   onCommit?: (value: string) => void;
   onConfirm?: (value: string) => void;
   wrapperClassName?: string;
+  optionColors?: { name: string; color: string }[];
 };
 
+export function workOptionColor(name: string, colors: { name: string; color: string }[]) {
+  const saved = colors.find(option => sameOption(option.name, name))?.color;
+  if (saved && /^#[0-9a-f]{6}$/i.test(saved)) return saved;
+  const palette = ["#4385bd", "#c18c20", "#9570b9", "#d65c60", "#69a451", "#548da0", "#b36f9b"];
+  const hash = [...optionKey(name)].reduce((sum, char) => sum + char.codePointAt(0)!, 0);
+  return palette[hash % palette.length];
+}
+export const workOptionTint = (color: string) => ({ backgroundColor: `color-mix(in srgb, ${color} 24%, var(--surface))`, color: "var(--ink)" });
+
 /** Searchable dropdown that accepts a new value as well as existing options. */
-export function WorkChoice({ options, value, defaultValue = "", onValueChange, onCommit, onConfirm, wrapperClassName = "", className = "input", ...props }: ChoiceProps) {
+export function WorkChoice({ options, value, defaultValue = "", onValueChange, onCommit, onConfirm, wrapperClassName = "", className = "input", optionColors, ...props }: ChoiceProps) {
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
   const committed = useRef(defaultValue);
@@ -28,6 +38,9 @@ export function WorkChoice({ options, value, defaultValue = "", onValueChange, o
   const visible = filtering ? all.filter(option => optionKey(option).includes(optionKey(text))) : all;
   const newValue = text.trim() && !all.some(option => sameOption(option, text)) ? text.trim() : "";
   const choices = [...visible.map(option => ({ value: option, isNew: false })), ...(newValue ? [{ value: newValue, isNew: true }] : [])];
+
+
+  const selectedColor = optionColors && all.some(option => sameOption(option, text)) ? workOptionColor(text, optionColors) : undefined;
 
   function update(next: string) {
     if (value === undefined) setDraft(next);
@@ -63,6 +76,7 @@ export function WorkChoice({ options, value, defaultValue = "", onValueChange, o
           ref={input}
           className={`${className} !w-full !pr-9`}
           value={text}
+          style={selectedColor && !open ? { ...props.style, ...workOptionTint(selectedColor) } : props.style}
           autoComplete="off"
           role="combobox"
           aria-autocomplete="list"
@@ -132,7 +146,7 @@ export function WorkChoice({ options, value, defaultValue = "", onValueChange, o
                 onClick={() => choose(choice.value)}
               >
                 {choice.isNew && <Plus size={14} className="shrink-0 text-muted" />}
-                <span className="min-w-0 flex-1 break-words">{choice.isNew ? `เพิ่ม “${choice.value}”` : choice.value}</span>
+                <span className="min-w-0 flex-1 break-words">{optionColors && !choice.isNew ? <span className="inline-block max-w-full rounded-lg px-2 py-1 text-sm font-medium leading-snug" style={workOptionTint(workOptionColor(choice.value, optionColors))}>{choice.value}</span> : choice.isNew ? `เพิ่ม “${choice.value}”` : choice.value}</span>
                 {!choice.isNew && sameOption(text, choice.value) && <Check size={14} className="shrink-0" />}
               </div>
             )) : <p className="px-3 py-2 text-sm text-muted">พิมพ์ค่าใหม่เพื่อเพิ่มตัวเลือก</p>}

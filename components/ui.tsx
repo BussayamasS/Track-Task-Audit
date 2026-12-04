@@ -1,5 +1,6 @@
 "use client";
 
+import { HeaderNotification } from "./HeaderNotification";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Project, Tone } from "@/lib/types";
 
@@ -80,13 +81,13 @@ export function PageHead({ title, sub, children }: { title: string; sub?: string
         <h1 className="text-[1.75rem]">{title}</h1>
         {sub && <p className="text-muted mt-1">{sub}</p>}
       </div>
-      {children && <div className="flex flex-wrap gap-2">{children}</div>}
+      <div className={`items-center flex-wrap gap-2 ${children ? "flex" : "hidden lg:flex"}`}>{children}<HeaderNotification /></div>
     </div>
   );
 }
 
 /* ---------- modal ---------- */
-export function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean | "xl" }) {
+export function Modal({ title, onClose, children, wide = false, fit = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean | "xl"; fit?: boolean }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
@@ -99,11 +100,11 @@ export function Modal({ title, onClose, children, wide = false }: { title: strin
   }, [onClose]);
   return (
     <div
-      className="glass-dialog-overlay fixed inset-0 z-50 flex items-start justify-center overflow-y-auto px-3 py-6" style={{ background: "var(--scrim)" }}
+      className={`glass-dialog-overlay fixed inset-0 z-50 flex justify-center px-3 ${fit ? "items-center overflow-hidden py-3 sm:py-5" : "items-start overflow-y-auto py-6"}`} style={{ background: "var(--scrim)" }}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div role="dialog" aria-modal="true" aria-label={title} className={`w-full ${wide === "xl" ? "max-w-6xl" : wide ? "max-w-3xl" : "max-w-2xl"} glass-dialog rounded-3xl border`} style={{ boxShadow: "var(--shadow-pop)" }}>
-        <header className="flex items-center justify-between border-b border-line px-5 py-4">
+      <div role="dialog" aria-modal="true" aria-label={title} className={`w-full ${fit ? "flex max-h-[calc(100dvh-1.5rem)] max-w-[880px] flex-col overflow-hidden sm:max-h-[calc(100dvh-2.5rem)]" : wide === "xl" ? "max-w-6xl" : wide ? "max-w-3xl" : "max-w-2xl"} glass-dialog rounded-3xl border`} style={{ boxShadow: "var(--shadow-pop)" }}>
+        <header className="flex shrink-0 items-center justify-between border-b border-line px-5 py-3.5">
           <h2 className="text-lg font-bold">{title}</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="ปิด">✕</button>
         </header>

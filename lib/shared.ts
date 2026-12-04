@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { DATA_DIR } from "./auth";
+import { DATA_DIR, listTeams } from "./auth";
 import { monday, today } from "./dates";
 
 /*
@@ -18,6 +18,7 @@ export interface SharedKid { title: string; status: string; date: string; level?
 
 export interface NoteImage { id: number; filename: string }
 export interface NewNoteImage { filename: string; mime: string; bytes: Uint8Array }
+export interface NoteComment { id: number; userId: number; body: string; createdAt: number; updatedAt: number }
 export interface Post {
   id: number;
   userId: number;
@@ -33,14 +34,16 @@ export interface Post {
   kids: SharedKid[]; // copies of the subtasks of the shared work
   extra: SharedExtra; // project / owners / priority / dates / progress lines of the shared work
   images: NoteImage[];
+  comments: NoteComment[];
   mentions: number[];
   pinned: boolean;
+  isPrivate: boolean;
   teamId: number | null; // a note only for the members of this team (null = everybody)
   createdAt: number;
   updatedAt: number;
 }
 
-const SCHEMA = 8; // bump when a migration is added below
+const SCHEMA = 11; // bump when a migration is added below
 // The handle survives hot reloads / a server that stays up across a pull, so it remembers which schema it was migrated to.
 const g = globalThis as unknown as { __ttShared?: DatabaseSync; __ttSharedSchema?: number };
 function sdb(): DatabaseSync {
@@ -89,7 +92,20 @@ function sdb(): DatabaseSync {
     d.exec(`CREATE TABLE IF NOT EXISTS note_images (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE, filename TEXT NOT NULL, mime TEXT NOT NULL, bytes BLOB NOT NULL);
       CREATE INDEX IF NOT EXISTS note_images_post ON note_images(post_id);
       CREATE TRIGGER IF NOT EXISTS delete_note_images AFTER DELETE ON posts BEGIN DELETE FROM note_images WHERE post_id=OLD.id; END;`);
-    if (v < 8) d.exec("PRAGMA user_version = 8");
+    d.exec(`CREATE TABLE IF NOT EXISTS note_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS note_comments_post ON note_comments(post_id, id);
+      CREATE TRIGGER IF NOT EXISTS delete_note_comments AFTER DELETE ON posts BEGIN DELETE FROM note_comments WHERE post_id=OLD.id; END;`);
+    if (!cols.includes("is_private")) d.exec("ALTER TABLE posts ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0");
+    d.exec(`CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, actor_id INTEGER NOT NULL, kind TEXT NOT NULL, post_id INTEGER, log_user_id INTEGER, log_id INTEGER, group_key TEXT, created_at INTEGER NOT NULL, read_at INTEGER);
+      CREATE INDEX IF NOT EXISTS notifications_user ON notifications(user_id, id DESC);
+      CREATE TRIGGER IF NOT EXISTS delete_note_notifications AFTER DELETE ON posts BEGIN DELETE FROM notifications WHERE post_id=OLD.id; END;`);
+    if (v < 11) {
+      d.exec("CREATE TABLE IF NOT EXISTS note_categories (name TEXT PRIMARY KEY COLLATE NOCASE)");
+      const insert = d.prepare("INSERT OR IGNORE INTO note_categories (name) VALUES (?)");
+      for (const name of ["งาน", "ความรู้", "ประชุม", "ไอเดีย", "ติดตามงาน", "ประกาศ", "ส่วนตัว"]) insert.run(name);
+      d.exec("INSERT OR IGNORE INTO note_categories (name) SELECT DISTINCT category FROM posts WHERE kind IN ('note','notice') AND category <> ''");
+      d.exec("PRAGMA user_version = 11");
+    }
     d.exec("COMMIT");
   } catch (error) {
     d.exec("ROLLBACK");
@@ -126,13 +142,22 @@ function parseMentions(value: unknown): number[] {
 const toPost = (r: Row): Post => ({
   id: Number(r.id), userId: Number(r.user_id), kind: String(r.kind) as PostKind, title: String(r.title), body: String(r.body),
   status: String(r.status), category: String(r.category), date: String(r.date), week: String(r.week),
-  sourceLogId: r.source_log_id == null ? null : Number(r.source_log_id), sourceCycleId: r.source_cycle_id == null ? null : Number(r.source_cycle_id), kids: parseKids(r.kids), extra: parseExtra(r.extra), pinned: Number(r.pinned) === 1, teamId: r.team_id == null ? null : Number(r.team_id),
+  sourceLogId: r.source_log_id == null ? null : Number(r.source_log_id), sourceCycleId: r.source_cycle_id == null ? null : Number(r.source_cycle_id), kids: parseKids(r.kids), extra: parseExtra(r.extra), pinned: Number(r.pinned) === 1, isPrivate: Number(r.is_private) === 1, teamId: r.team_id == null ? null : Number(r.team_id),
   images: r.kind === "note" || r.kind === "notice" ? (sdb().prepare("SELECT id, filename FROM note_images WHERE post_id=? ORDER BY id").all(Number(r.id)) as Row[]).map(a => ({ id: Number(a.id), filename: String(a.filename) })) : [],
+  comments: r.kind === "note" || r.kind === "notice" ? (sdb().prepare("SELECT * FROM note_comments WHERE post_id=? ORDER BY id").all(Number(r.id)) as Row[]).map(c => ({ id: Number(c.id), userId: Number(c.user_id), body: String(c.body), createdAt: Number(c.created_at), updatedAt: Number(c.updated_at) })) : [],
   mentions: parseMentions(r.mentions),
   createdAt: Number(r.created_at), updatedAt: Number(r.updated_at),
 });
 
-export const listPosts = (): Post[] => (sdb().prepare("SELECT * FROM posts ORDER BY pinned DESC, updated_at DESC LIMIT 2000").all() as Row[]).map(toPost);
+export const listPosts = (kinds?: PostKind[]): Post[] => {
+  if (kinds?.length === 0) return [];
+  const where = kinds ? ` WHERE kind IN (${kinds.map(() => "?").join(",")})` : "";
+  return (sdb().prepare(`SELECT * FROM posts${where} ORDER BY pinned DESC, updated_at DESC LIMIT 2000`).all(...(kinds ?? [])) as Row[]).map(toPost);
+};
+export const listNoteCategories = (): string[] => (sdb().prepare("SELECT name FROM note_categories ORDER BY rowid").all() as { name: string }[]).map(r => r.name);
+export function addNoteCategory(name: string) {
+  sdb().prepare("INSERT OR IGNORE INTO note_categories (name) VALUES (?)").run(name);
+}
 export const listPostsOf = (userId: number): Post[] => (sdb().prepare("SELECT * FROM posts WHERE user_id=?").all(userId) as Row[]).map(toPost);
 export const getPost = (id: number): Post | null => {
   const r = sdb().prepare("SELECT * FROM posts WHERE id=?").get(id) as Row | undefined;
@@ -169,21 +194,21 @@ export function syncSharedCycles(userId: number, cycles: SharedCycle[], removeCy
   }
 }
 
-export interface SharedWork { logId: number; title: string; detail: string; status: string; category: string; date: string; kids: SharedKid[]; extra: SharedExtra }
+export interface SharedWork { teamId?: number | null; logId: number; title: string; detail: string; status: string; category: string; date: string; kids: SharedKid[]; extra: SharedExtra }
 
 /** Put the checked work on the board (refreshing copies already there) and take the unchecked off it. */
 export function syncShared(userId: number, work: SharedWork[], removeLogIds: number[]) {
   const d = sdb();
   const now = Date.now();
   const up = d.prepare(`
-    INSERT INTO posts (user_id, kind, title, body, status, category, date, week, source_log_id, kids, extra, created_at, updated_at)
-    VALUES (?, 'update', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO posts (user_id, kind, title, body, status, category, date, week, source_log_id, kids, extra, team_id, created_at, updated_at)
+    VALUES (?, 'update', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (user_id, source_log_id) WHERE source_log_id IS NOT NULL
-    DO UPDATE SET title=excluded.title, body=excluded.body, status=excluded.status, category=excluded.category, date=excluded.date, week=excluded.week, kids=excluded.kids, extra=excluded.extra, updated_at=excluded.updated_at`);
+    DO UPDATE SET title=excluded.title, body=excluded.body, status=excluded.status, category=excluded.category, date=excluded.date, week=excluded.week, kids=excluded.kids, extra=excluded.extra, team_id=excluded.team_id, updated_at=excluded.updated_at`);
   const del = d.prepare("DELETE FROM posts WHERE user_id=? AND source_log_id=?");
   d.exec("BEGIN");
   try {
-    for (const w of work) up.run(userId, w.title, w.detail, w.status, w.category, w.date, monday(w.date), w.logId, JSON.stringify(w.kids), JSON.stringify(w.extra), now, now);
+    for (const w of work) up.run(userId, w.title, w.detail, w.status, w.category, w.date, monday(w.date), w.logId, JSON.stringify(w.kids), JSON.stringify(w.extra), w.teamId ?? null, now, now);
     for (const id of removeLogIds) del.run(userId, id);
     d.exec("COMMIT");
   } catch (e) {
@@ -193,7 +218,7 @@ export function syncShared(userId: number, work: SharedWork[], removeLogIds: num
 }
 
 /** A note or announcement written straight onto the board. */
-export function savePost(userId: number, input: { id?: number; kind: "note" | "notice"; title: string; body: string; pinned: boolean; teamId?: number | null; mentions?: number[]; keepImages?: number[] }, images: NewNoteImage[] = []) {
+export function savePost(userId: number, input: { id?: number; kind: "note" | "notice"; title: string; body: string; category?: string; pinned: boolean; isPrivate?: boolean; teamId?: number | null; mentions?: number[]; keepImages?: number[] }, images: NewNoteImage[] = []) {
   const d = sdb();
   const now = Date.now();
   const mentions = JSON.stringify(input.mentions ?? []);
@@ -201,11 +226,11 @@ export function savePost(userId: number, input: { id?: number; kind: "note" | "n
   try {
     let id: number;
     if (input.id) {
-      const result = d.prepare("UPDATE posts SET kind=?, title=?, body=?, pinned=?, team_id=?, mentions=?, updated_at=? WHERE id=? AND user_id=? AND kind IN ('note','notice')").run(input.kind, input.title, input.body, input.pinned ? 1 : 0, input.teamId ?? null, mentions, now, input.id, userId);
+      const result = d.prepare("UPDATE posts SET kind=?, title=?, body=?, category=COALESCE(?,category), pinned=?, team_id=?, is_private=?, mentions=?, updated_at=? WHERE id=? AND user_id=? AND kind IN ('note','notice')").run(input.kind, input.title, input.body, input.category ?? null, input.pinned ? 1 : 0, input.teamId ?? null, input.isPrivate ? 1 : 0, mentions, now, input.id, userId);
       if (!result.changes) throw new Error("Note not found");
       id = input.id;
     } else {
-      id = Number(d.prepare("INSERT INTO posts (user_id, kind, title, body, week, pinned, team_id, mentions, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)").run(userId, input.kind, input.title, input.body, monday(today()), input.pinned ? 1 : 0, input.teamId ?? null, mentions, now, now).lastInsertRowid);
+      id = Number(d.prepare("INSERT INTO posts (user_id, kind, title, body, category, week, pinned, team_id, is_private, mentions, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").run(userId, input.kind, input.title, input.body, input.category ?? "", monday(today()), input.pinned ? 1 : 0, input.teamId ?? null, input.isPrivate ? 1 : 0, mentions, now, now).lastInsertRowid);
     }
     const existing = d.prepare("SELECT id, length(bytes) AS size FROM note_images WHERE post_id=?").all(id) as { id: number; size: number }[];
     const kept = existing.filter(a => input.keepImages === undefined || input.keepImages.includes(a.id));
@@ -222,12 +247,26 @@ export function savePost(userId: number, input: { id?: number; kind: "note" | "n
   }
 }
 export function getNoteImage(id: number) {
-  return sdb().prepare("SELECT i.filename, i.mime, i.bytes, p.user_id, p.team_id FROM note_images i JOIN posts p ON p.id=i.post_id WHERE i.id=? AND p.kind IN ('note','notice')").get(id) as { filename: string; mime: string; bytes: Uint8Array; user_id: number; team_id: number | null } | undefined;
+  return sdb().prepare("SELECT i.filename, i.mime, i.bytes, p.user_id, p.team_id, p.is_private FROM note_images i JOIN posts p ON p.id=i.post_id WHERE i.id=? AND p.kind IN ('note','notice')").get(id) as { filename: string; mime: string; bytes: Uint8Array; user_id: number; team_id: number | null; is_private: number } | undefined;
+}
+export function addNoteComment(postId: number, userId: number, body: string) {
+  const now = Date.now();
+  sdb().prepare("INSERT INTO note_comments (post_id,user_id,body,created_at,updated_at) VALUES (?,?,?,?,?)").run(postId, userId, body, now, now);
+}
+export function editNoteComment(postId: number, commentId: number, body: string) {
+  sdb().prepare("UPDATE note_comments SET body=?,updated_at=? WHERE post_id=? AND id=?").run(body, Date.now(), postId, commentId);
+}
+export function deleteNoteComment(postId: number, commentId: number) {
+  sdb().prepare("DELETE FROM note_comments WHERE post_id=? AND id=?").run(postId, commentId);
 }
 export const deletePost = (id: number) => void sdb().prepare("DELETE FROM posts WHERE id=?").run(id);
 export const setPinned = (id: number, pinned: boolean) => void sdb().prepare("UPDATE posts SET pinned=? WHERE id=?").run(pinned ? 1 : 0, id);
 /** An account was removed: its posts go with it. */
-export const deletePostsOf = (userId: number) => void sdb().prepare("DELETE FROM posts WHERE user_id=?").run(userId);
+export const deletePostsOf = (userId: number) => {
+  sdb().prepare("DELETE FROM posts WHERE user_id=?").run(userId);
+  sdb().prepare("DELETE FROM note_comments WHERE user_id=?").run(userId);
+  sdb().prepare("DELETE FROM notifications WHERE user_id=? OR actor_id=?").run(userId, userId);
+};
 
 /* ---------- cycles worked together: membership (see lib/cycle-group.ts) ---------- */
 export const addMember = (group: string, userId: number, cycleId: number) =>
@@ -250,3 +289,33 @@ export const deleteMembershipsOf = (userId: number) => {
   sdb().prepare("DELETE FROM cycle_members WHERE user_id=?").run(userId);
   sdb().prepare("DELETE FROM task_members WHERE user_id=?").run(userId);
 };
+
+/** Private notes are visible only to their author, including when the viewer is an admin. */
+export function canReadNote(post: { userId: number; teamId: number | null; isPrivate: boolean }, user: { id: number; isAdmin: boolean }) {
+  if (post.isPrivate) return post.userId === user.id;
+  return post.teamId == null || post.userId === user.id || user.isAdmin || listTeams().some(t => t.id === post.teamId && t.memberIds.includes(user.id));
+}
+
+export type NotificationKind = "note_mention" | "comment_mention" | "progress_mention" | "assignment";
+export interface NotificationTarget { postId?: number; logUserId?: number; logId?: number; groupKey?: string | null }
+export interface NotificationRow { id: number; userId: number; actorId: number; kind: NotificationKind; postId: number | null; logUserId: number | null; logId: number | null; groupKey: string | null; createdAt: number; readAt: number | null }
+export function addNotifications(recipients: number[], actorId: number, kind: NotificationKind, target: NotificationTarget) {
+  const users = [...new Set(recipients)].filter(id => id !== actorId);
+  if (!users.length) return;
+  const d = sdb();
+  const insert = d.prepare("INSERT INTO notifications (user_id,actor_id,kind,post_id,log_user_id,log_id,group_key,created_at) VALUES (?,?,?,?,?,?,?,?)");
+  const now = Date.now();
+  d.exec("BEGIN IMMEDIATE");
+  try {
+    for (const user of users) insert.run(user, actorId, kind, target.postId ?? null, target.logUserId ?? null, target.logId ?? null, target.groupKey ?? null, now);
+    d.exec("COMMIT");
+  } catch (error) { d.exec("ROLLBACK"); throw error; }
+}
+export function notificationRows(userId: number): NotificationRow[] {
+  return (sdb().prepare("SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC").all(userId) as Row[]).map(r => ({ id: Number(r.id), userId: Number(r.user_id), actorId: Number(r.actor_id), kind: String(r.kind) as NotificationKind, postId: r.post_id == null ? null : Number(r.post_id), logUserId: r.log_user_id == null ? null : Number(r.log_user_id), logId: r.log_id == null ? null : Number(r.log_id), groupKey: r.group_key == null ? null : String(r.group_key), createdAt: Number(r.created_at), readAt: r.read_at == null ? null : Number(r.read_at) }));
+}
+export function readNotifications(userId: number, id?: number) {
+  const d = sdb();
+  if (id == null) d.prepare("UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL").run(Date.now(), userId);
+  else d.prepare("UPDATE notifications SET read_at=? WHERE user_id=? AND id=? AND read_at IS NULL").run(Date.now(), userId, id);
+}

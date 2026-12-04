@@ -17,6 +17,7 @@ export interface Log {
   id: number;
   date: string; // YYYY-MM-DD
   projectId: number | null;
+  teamId?: number | null;
   area: string;
   type: LogType;
   title: string;

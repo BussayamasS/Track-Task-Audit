@@ -5,6 +5,7 @@ import { useState } from "react";
 import { CycleDialog } from "@/components/CycleDialog";
 import { WorkDetail, type WorkPerson } from "@/components/WorkDetail";
 import { Subtasks, subtaskStats } from "@/components/Subtasks";
+import { WorkTypeFilter, matchesWorkType, type WorkType } from "@/components/WorkTypeFilter";
 import { WorkDialog } from "@/components/WorkDialog";
 import { TopicPopup } from "@/components/TopicDetail";
 import { CycleStrip, LogRow, TopicCard, fmtMinutes, isDue, isOpenTopic } from "@/components/items";
@@ -32,17 +33,17 @@ type Activity = { projectId: number; name: string; files: number };
 
 export function TodayView({ linked = {}, people, projectOptions, categoryOptions, ownerOptions, defaultOwner, projects, logs, topics, cycles, template, activity, categories, reviews, notes, kinds }: { people: WorkPerson[]; projectOptions: string[]; categoryOptions: string[]; ownerOptions: string[]; defaultOwner: string; linked?: Record<number, string[]>; projects: Project[]; logs: Log[]; topics: Topic[]; cycles: Cycle[]; template: TemplateItem[]; activity: Activity[]; categories: WorkCategory[]; reviews: CycleReview[]; notes: Note[]; kinds: CycleKind[] }) {
   const [dlg, setDlg] = useState<Dialog>(null);
+  const [todayType, setTodayType] = useState<WorkType>("all");
   const t = today();
   const cur = currentCycle(cycles);
   // one "current cycle" card per kind of cycle (M9, M81 ...) that has one running
   const curs = kinds.map((k) => currentCycle(cycles.filter((c) => c.kindId === k.id))).filter((c): c is Cycle => !!c);
-  const todays = logs.filter((l) => l.date === t);
-  const todayMinutes = todays.reduce((n, l) => n + (l.minutes ?? 0), 0);
+  const isToday = (l: Log) => l.date === t || l.doneDate === t || l.updates.some(u => u.at === t) || (l.status !== "done" && l.targetDate === t);
+  const todayMinutes = logs.filter(l => l.date === t && matchesWorkType(l, todayType)).reduce((n, l) => n + (l.minutes ?? 0), 0);
   const kidsOf = (id: number) => logs.filter((x) => x.parentId === id);
   const byId = new Map(logs.map((l) => [l.id, l]));
-  const extras = (l: Log) => ({ parentTitle: l.parentId ? byId.get(l.parentId)?.title : undefined, kidStats: subtaskStats(kidsOf(l.id)) });
   // the big tasks (and plain tasks) that have something dated today, either themselves or in a subtask
-  const tops = logs.filter((l) => (l.parentId == null || !byId.has(l.parentId)) && (l.date === t || kidsOf(l.id).some((k) => k.date === t)));
+  const tops = logs.filter((l) => (l.parentId == null || !byId.has(l.parentId)) && (isToday(l) || kidsOf(l.id).some(isToday)));
   // everything on the cycle pages that belongs to today: lines changed today (not still "not started"), lines added today,
   // lines dated today, rounds of checks / report notes dated today, and reminders / knowledge notes added today
   type CW = { key: string; label: string; status?: string; text: string; cycle: string; tags: string[] };
@@ -63,8 +64,10 @@ export function TodayView({ linked = {}, people, projectOptions, categoryOptions
       .filter((n) => ymd(new Date(n.createdAt)) === t)
       .map((n): CW => ({ key: "n" + n.id, label: n.title, text: "", cycle: n.kind === "remind" ? "เตือนตอนทำงวด" : "ความรู้", tags: ["เพิ่มวันนี้"] })),
   ];
-  const doneToday = todays.length + cycleWork.length;
-  const pending = logs.filter((l) => l.status !== "done" && l.date !== t).slice(0, 8);
+  const doneToday = tops.length + cycleWork.length;
+  const todayRows = tops.filter(l => matchesWorkType(l, todayType));
+  const todayCycleRows = todayType === "team" ? [] : cycleWork;
+  const pendingToday = logs.filter(l => isToday(l) && l.status !== "done").length;
   const follow = topics.filter(isOpenTopic).sort((a, b) => (a.followUp || "9").localeCompare(b.followUp || "9")).slice(0, 8);
   const close = () => setDlg(null);
 
@@ -73,7 +76,7 @@ export function TodayView({ linked = {}, people, projectOptions, categoryOptions
       <PageHead title={fmtLong(t)} sub="วันนี้ทำอะไรไปบ้าง และมีอะไรต้องตามต่อ">
         <button className="btn" onClick={() => setDlg({ kind: "topic" })}>+ หัวข้อคุย</button>
         <Link className="btn" href="/projects">โปรเจกต์เว็บ</Link>
-        <button className="btn btn-primary" onClick={() => setDlg({ kind: "log" })}>+ บันทึกงาน</button>
+        <button className="btn btn-primary" onClick={() => setDlg({ kind: "log" })}>+ เพิ่มงานส่วนตัว</button>
       </PageHead>
 
       {activity.map((a) => (
@@ -87,7 +90,7 @@ export function TodayView({ linked = {}, people, projectOptions, categoryOptions
 
       <div className="mb-5 grid grid-cols-3 gap-2.5 sm:gap-3">
         <Stat icon={<ClipboardCheck size={20} />} tone="brand" value={doneToday} label="งานที่ทำวันนี้" />
-        <Stat icon={<AlertTriangle size={20} />} tone="amber" value={logs.filter((l) => l.status !== "done").length} label="ยังไม่เสร็จ / ติดปัญหา" />
+        <Stat icon={<AlertTriangle size={20} />} tone="amber" value={pendingToday} label="งานวันนี้ที่ยังไม่เสร็จ" />
         <Stat icon={<MessagesSquare size={20} />} tone="info" value={topics.filter(isDue).length} label={`ถึงกำหนดตาม (ค้างทั้งหมด ${topics.filter(isOpenTopic).length})`} />
       </div>
 
@@ -97,18 +100,19 @@ export function TodayView({ linked = {}, people, projectOptions, categoryOptions
         <div className="flex flex-col gap-4">
           <section className="panel">
             <header className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="text-lg font-bold">งานที่ทำวันนี้ <span className="font-mono text-sm text-muted">{doneToday}</span>{todayMinutes > 0 && <span className="ml-2 text-sm font-normal text-muted">รวม {fmtMinutes(todayMinutes)}</span>}</h2>
+              <h2 className="text-lg font-bold">งานที่ทำวันนี้ <span className="font-mono text-sm text-muted">{todayRows.length + todayCycleRows.length}</span>{todayMinutes > 0 && <span className="ml-2 text-sm font-normal text-muted">รวม {fmtMinutes(todayMinutes)}</span>}</h2>
               <button className="btn btn-sm" onClick={() => setDlg({ kind: "log" })}>+ เพิ่ม</button>
             </header>
-            {tops.length || cycleWork.length ? (
+            <div className="mb-3"><WorkTypeFilter value={todayType} onChange={setTodayType} logs={tops} extraGeneral={cycleWork.length} /></div>
+            {todayRows.length || todayCycleRows.length ? (
               <>
-              {tops.map((l) => (
+              {todayRows.map((l) => (
                 <div key={l.id} className="mb-1.5 last:mb-0">
-                  <LogRow log={l} projects={projects} categories={categories} onOpen={(log) => setDlg({ kind: "view", log })} parentTitle={undefined} kidStats={extras(l).kidStats} kind={l.cycleId ? "cycle" : "general"} />
-                  <Subtasks parent={l} kids={kidsOf(l.id)} onOpen={(log) => setDlg({ kind: "view", log })} />
+                  <LogRow log={l} projects={projects} categories={categories} onOpen={(log) => setDlg({ kind: "view", log })} parentTitle={undefined} kidStats={subtaskStats(kidsOf(l.id).filter(isToday))} kind={l.cycleId ? "cycle" : "general"} />
+                  <Subtasks parent={l} kids={kidsOf(l.id).filter(isToday)} onOpen={(log) => setDlg({ kind: "view", log })} />
                 </div>
               ))}
-              {cycleWork.map((w) => (
+              {todayCycleRows.map((w) => (
                 <Link key={w.key} href="/cycles" className="row-hover mb-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl px-2 py-2 last:mb-0">
                   <span className="pill pill-brand">งวดงาน</span>
                   <span className="chip">{w.cycle}</span>
@@ -120,18 +124,9 @@ export function TodayView({ linked = {}, people, projectOptions, categoryOptions
               ))}
               </>
             ) : (
-              <Empty title="ยังไม่มีบันทึกวันนี้">กด “+ เพิ่ม” หรือปุ่ม N แล้วจดสั้นๆ ว่าทำอะไร เลือกหมวดงานที่ตรงที่สุด จะตรวจข้อมูล ประชุม ประสานงาน หรือทำรายงานก็ได้ งานแก้เว็บไปจดที่หน้า โปรเจกต์เว็บ</Empty>
+              <Empty title="ยังไม่มีงานวันนี้ในประเภทที่เลือก">เลือกดูประเภทอื่น หรือเพิ่มงานส่วนตัวได้จากปุ่มด้านบน</Empty>
             )}
           </section>
-          {pending.length > 0 && (
-            <section className="panel">
-              <header className="mb-3 flex items-center justify-between gap-2">
-                <h2 className="text-lg font-bold">ยังไม่เสร็จ / ติดปัญหา</h2>
-                <Link className="text-sm text-accent" href="/log">ดูทั้งหมด</Link>
-              </header>
-              {pending.map((l) => <LogRow key={l.id} log={l} projects={projects} categories={categories} showDate onOpen={(log) => setDlg({ kind: "view", log })} {...extras(l)} />)}
-            </section>
-          )}
         </div>
         <section className="panel">
           <header className="mb-3 flex items-center justify-between gap-2">
@@ -148,8 +143,8 @@ export function TodayView({ linked = {}, people, projectOptions, categoryOptions
         </section>
       </div>
 
-      {dlg?.kind === "view" && <WorkDetail people={people} linkedWith={linked[dlg.log.id]} log={byId.get(dlg.log.id) ?? dlg.log} categories={categories} cycles={cycles} kids={kidsOf(dlg.log.id)} parent={dlg.log.parentId ? byId.get(dlg.log.parentId) : undefined} onOpenLog={(log) => setDlg({ kind: "view", log })} onEdit={() => setDlg({ kind: "log", log: dlg.log })} onClose={close} />}
-      {dlg?.kind === "log" && <WorkDialog defaultOwner={defaultOwner} people={people} projectOptions={projectOptions} categoryOptions={categoryOptions} ownerOptions={ownerOptions} log={dlg.log} categories={categories} cycles={cycles} parents={logs.filter((x) => x.parentId == null && x.id !== dlg.log?.id)} hasKids={!!dlg.log && kidsOf(dlg.log.id).length > 0} onClose={close} />}
+      {dlg?.kind === "view" && <WorkDetail people={people} linkedWith={linked[dlg.log.id]} log={byId.get(dlg.log.id) ?? dlg.log} categories={categories} cycles={cycles} kids={kidsOf(dlg.log.id)} parent={dlg.log.parentId ? byId.get(dlg.log.parentId) : undefined} onOpenLog={(log) => setDlg({ kind: "view", log })} onEdit={() => setDlg({ kind: "log", log: byId.get(dlg.log.id) ?? dlg.log })} onClose={close} />}
+      {dlg?.kind === "log" && <WorkDialog defaultOwner={defaultOwner} people={people} projectOptions={projectOptions} categoryOptions={categoryOptions} ownerOptions={ownerOptions} log={dlg.log} categories={categories} cycles={cycles} parents={logs.filter((x) => x.parentId == null && x.id !== dlg.log?.id && (x.teamId ?? null) === (dlg.log?.teamId ?? null))} hasKids={!!dlg.log && kidsOf(dlg.log.id).length > 0} onClose={close} />}
       {dlg?.kind === "topic" && <TopicPopup topic={dlg.topic} cycles={cycles} depts={uniq(topics.map((x) => x.dept))} defaultCycleId={cur?.id} onClose={close} />}
       {dlg?.kind === "cycle" && <CycleDialog kinds={kinds} template={template} onClose={close} />}
     </>

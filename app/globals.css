@@ -472,3 +472,7 @@ body[data-appearance] .stat:not(:has([role="dialog"], [role="listbox"])) {
 .appearance-swatch:hover { transform: translateY(-2px); }
 .appearance-color-picker { width: 38px; height: 33px; border: 1px solid var(--line-2); background: var(--surface); border-radius: 8px; padding: 3px; cursor: pointer; }
 @media print { body[data-appearance] .panel, body[data-appearance] .cycle-card, body[data-appearance] .stat { backdrop-filter: none; } }
+
+/* Full-screen team meeting screen. */
+.meeting-dashboard:fullscreen { background: var(--bg); overflow: auto; padding: 28px; }
+@media print { .meeting-dashboard button { color: #222; } }

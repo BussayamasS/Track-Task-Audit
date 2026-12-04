@@ -52,7 +52,7 @@ export function CategoryEditor({ categories, counts }: { categories: WorkCategor
 
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-sm text-muted">หมวดสำหรับจัดงานทั่วไปที่ไม่ใช่งานแก้เว็บ จะเพิ่มหมวดใหม่ตอนบันทึกงานเลยก็ได้ ลบหมวดแล้วงานเดิมยังอยู่ แค่ไม่ผูกกับหมวด</p>
+      <p className="text-sm text-muted">หมวดสำหรับจัดงานส่วนตัวและงานทีม เพิ่มหมวดใหม่ตอนบันทึกงานได้ ลบหมวดแล้วงานเดิมยังอยู่โดยไม่ผูกกับหมวด</p>
       {rows.map((r) => (
         <div key={r.key} className="flex items-center gap-2">
           <select className="input !w-14 shrink-0 !px-2 text-center" value={r.color} onChange={(e) => patch(r.key, { color: e.target.value })} aria-label={"สีของหมวด " + r.name} title="เลือกสี" style={{ color: r.color, fontWeight: 700, fontSize: "1.1rem", lineHeight: 1.2 }}>

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { MentionText } from "./MentionInput";
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toggleItemDone } from "@/app/actions";
@@ -9,6 +10,8 @@ import { fmtShort, today } from "@/lib/dates";
 import { LOG_STATUS, LOG_TYPES, TOPIC_STATUS, type Cycle, type Log, type Project, type Topic, type WorkCategory } from "@/lib/types";
 import { ImageIcon } from "lucide-react";
 import { Pill, ProjTag, toastError } from "./ui";
+import { WorkShareButton } from "./WorkShare";
+import { WorkTypeToggle } from "./WorkTypeToggle";
 
 export const fmtMinutes = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} ชม.${m % 60 ? ` ${m % 60} น.` : ""}` : `${m} น.`);
 
@@ -16,10 +19,11 @@ export function LogRow({ log, projects, categories, onOpen, showDate, parentTitl
   const general = log.projectId == null;
   const cat = general ? categories?.find((c) => c.id === log.categoryId) : undefined;
   return (
+    <div className="flex flex-wrap items-start gap-1 sm:flex-nowrap">
     <button
       type="button"
       onClick={() => onOpen(log)}
-      className="row-hover grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 px-3 py-3 text-left"
+      className="row-hover grid min-w-0 flex-1 basis-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 px-3 py-3 text-left sm:basis-0"
     >
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
         {general ? (
@@ -34,6 +38,7 @@ export function LogRow({ log, projects, categories, onOpen, showDate, parentTitl
             <span className="chip">{LOG_TYPES[log.type] ?? "อื่นๆ"}</span>
           </>
         )}
+        {general && <span className={log.teamId != null ? "pill pill-info" : "chip"}>{log.teamId != null ? "งานทีม" : "งานส่วนตัว"}</span>}
         {general && log.minutes ? <span className="font-mono text-xs text-muted">{fmtMinutes(log.minutes)}</span> : null}
         {kind && <span className={kind === "cycle" ? "pill pill-brand" : "chip"}>{kind === "cycle" ? "งวดงาน" : "ไม่ใช่งวดงาน"}</span>}
         {parentTitle && <span className="chip" title="งานย่อยของงานใหญ่">↳ {parentTitle.length > 28 ? parentTitle.slice(0, 28) + "…" : parentTitle}</span>}
@@ -50,8 +55,13 @@ export function LogRow({ log, projects, categories, onOpen, showDate, parentTitl
         {log.title} {log.ref && <span className="ref">{log.ref}</span>}
       </div>
       {log.detail && <div className="col-span-2 whitespace-pre-wrap text-[.88rem] text-muted">{log.detail}</div>}
-      {log.updates[0] && <div className="col-span-2 line-clamp-2 text-[.88rem] text-muted"><span className="font-mono text-xs font-semibold text-ink">ล่าสุด {fmtShort(log.updates[0].at)}</span> {log.updates[0].text}</div>}
+      {log.updates[0] && <div className="col-span-2 line-clamp-2 text-[.88rem] text-muted"><span className="font-mono text-xs font-semibold text-ink">ล่าสุด {fmtShort(log.updates[0].at)}</span> <MentionText text={log.updates[0].text} /></div>}
     </button>
+    <div className="flex shrink-0 flex-wrap items-start gap-2 px-3 pb-3 sm:px-0 sm:pr-2 sm:pt-3 sm:pb-0">
+      {general && log.parentId == null && <WorkTypeToggle logId={log.id} teamId={log.teamId} />}
+      <WorkShareButton id={log.id} rootId={log.parentId} teamId={log.teamId} />
+    </div>
+    </div>
   );
 }
 
@@ -129,6 +139,7 @@ export function CycleStrip({ cycle, onNew }: { cycle: Cycle | null; onNew: () =>
           </div>
         </div>
         <div className="text-right">
+          <div className="mb-2"><WorkShareButton id={cycle.id} kind="cycle" /></div>
           <div className={`font-display text-[2rem] leading-none font-bold ${st.warn ? "text-amber" : "text-accent"}`}>{st.big}</div>
           <div className="text-sm text-muted">{st.text}</div>
           {pr.total > 0 && (
