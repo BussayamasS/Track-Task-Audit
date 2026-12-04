@@ -40,9 +40,8 @@ export function DayNotes({ projectId, date, files, commits = [], onClose }: {
     const entries: Entry[] = [];
     const assign: Record<string, string> = {};
     groups.forEach((fl, g) => {
-      const open = fl.some((f) => hasLiveDiff(f.status));
       const id = newId();
-      entries.push({ id, title: "แก้ " + g, type: "improve", status: open ? "wip" : "done" });
+      entries.push({ id, title: "แก้ " + g, type: "improve", status: "unconfirmed" });
       fl.forEach((f) => (assign[f.path] = id));
     });
     if (!entries.length) entries.push({ id: newId(), title: "", type: "improve", status: "wip" });
@@ -82,11 +81,10 @@ export function DayNotes({ projectId, date, files, commits = [], onClose }: {
     });
 
   return (
-    <Modal title={`วันนี้ทำอะไรบ้าง · ${fmtLong(date)}`} onClose={onClose} wide>
+    <Modal title={`สรุปจากไฟล์ที่แก้ไข · ${fmtLong(date)}`} onClose={onClose} wide>
       <div className="flex flex-col gap-4 px-5 py-4">
         <p className="text-sm text-muted">
-          แตกงานของวันนี้เป็นรายการ ตั้งชื่อเป็นภาษาของคุณเอง แล้วเลือกว่าแต่ละไฟล์เป็นของรายการไหน ไม่ต้องรอ commit
-          ที่ร่างให้เป็นการจัดกลุ่มตามโฟลเดอร์ แก้หรือเพิ่มรายการได้ งานที่ยังทำไม่เสร็จใช้สถานะ “กำลังทำ”
+          ระบบพบไฟล์ที่แก้ไขในวันนี้ แต่ยังไม่มีรายการจาก CHANGELOG.md จึงจัดกลุ่มไฟล์ให้อัตโนมัติ โปรดตั้งชื่อและยืนยันสถานะของงานก่อนบันทึก
         </p>
         {commits.length > 0 && (
           <div className="rounded-xl bg-surface-2 px-3 py-2 text-xs text-muted">

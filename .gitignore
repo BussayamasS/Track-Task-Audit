@@ -13,3 +13,7 @@ data/
 .track-task-release.json
 .track-task-previous-release.json
 .track-task-release.json.tmp
+
+# Machine-specific environment configuration
+.env.local
+.env.*.local

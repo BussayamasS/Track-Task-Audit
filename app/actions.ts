@@ -373,6 +373,7 @@ export async function importCommits(projectId: number, items: { date: string; ti
   const ins = db.prepare("INSERT INTO logs (date, project_id, area, type, title, detail, status, ref, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)");
   const existing = db.prepare("SELECT id FROM logs WHERE project_id=? AND ref=? ORDER BY id LIMIT 1");
   const update = db.prepare("UPDATE logs SET title=?,area=?,type=?,status=?,updated_at=? WHERE id=?");
+  const updateDocumented = db.prepare("UPDATE logs SET title=?,area=?,type=?,status=?,detail=?,updated_at=? WHERE id=?");
   let count = 0;
   tx(() => {
     items.forEach((it, i) => {
@@ -383,7 +384,8 @@ export async function importCommits(projectId: number, items: { date: string; ti
       const type = pick<LogType>(it.type, LOG_TYPES, "other");
       const status = pick<LogStatus>(it.status, LOG_STATUS, "unconfirmed");
       const old = ref ? existing.get(projectId, ref) as { id: number } | undefined : undefined;
-      if (old) update.run(title, area, type, status, now + i, old.id);
+      if (old && ref.startsWith("changelog:")) updateDocumented.run(title, area, type, status, str(it.detail), now + i, old.id);
+      else if (old) update.run(title, area, type, status, now + i, old.id);
       else ins.run(date(it.date) || today(), projectId, area, type, title, str(it.detail), status, ref, now + i, now + i);
       count++;
     });
@@ -660,12 +662,14 @@ export async function saveProject(input: ProjectInput) {
   const name = str(input.name, 120);
   if (!name) throw new Error("ต้องใส่ชื่อโปรเจกต์");
   const vals = [name, input.kind === "shared" ? "shared" : "own", str(input.color, 20) || "#2446a6", current()?.me.isAdmin ? str(input.repoPath, 500) : "", str(input.note)] as const; // only the admin can point a project at a folder on the server
+  let savedId = input.id;
   if (input.id) db.prepare("UPDATE projects SET name=?, kind=?, color=?, repo_path=?, note=? WHERE id=?").run(...vals, input.id);
   else {
     const n = (db.prepare("SELECT COALESCE(MAX(sort), -1) + 1 AS n FROM projects").get() as { n: number }).n;
-    db.prepare("INSERT INTO projects (name, kind, color, repo_path, note, sort) VALUES (?,?,?,?,?,?)").run(...vals, n);
+    savedId = Number(db.prepare("INSERT INTO projects (name, kind, color, repo_path, note, sort) VALUES (?,?,?,?,?,?)").run(...vals, n).lastInsertRowid);
   }
   refresh();
+  return savedId!;
 }
 
 export async function deleteProject(id: number) {

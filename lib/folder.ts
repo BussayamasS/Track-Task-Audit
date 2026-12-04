@@ -19,6 +19,7 @@ export interface FileChange {
 export interface DocumentedChange {
   ref: string;
   title: string;
+  detail?: string;
   type: LogType;
   logged: boolean;
   suggestedStatus: LogStatus;
@@ -121,6 +122,12 @@ function inferProgress(title: string, body: string[]): { suggestedStatus: LogSta
   // Ignore quoted labels such as "ยังไม่เสร็จ" which describe a feature.
   const text = [title, ...body].join("\n").replace(/"[^"\n]*"|“[^”\n]*”/g, "");
   const outcomeLines = body.map(line => line.replace(/^\s*[-*]\s*/, "").replace(/\*\*/g, "").trim());
+  const explicit = outcomeLines.find(line => /^สถานะ\s*[:：]/.test(line))?.replace(/^สถานะ\s*[:：]\s*/, "").trim();
+  const statuses: Record<string, LogStatus> = {
+    "ทำเสร็จ": "done", "เสร็จ": "done", "เสร็จสมบูรณ์": "done", "กำลังพัฒนา": "wip", "กำลังดำเนินการ": "wip", "ยังไม่เสร็จ": "wip",
+    "ติดปัญหา": "blocked", "ยังไม่เริ่ม": "notstarted", "หยุดก่อน": "paused", "กำลังสอบถาม": "asking", "ยังไม่ยืนยัน": "unconfirmed",
+  };
+  if (explicit && Object.hasOwn(statuses, explicit)) return { suggestedStatus: statuses[explicit], statusEvidence: `สถานะจาก CHANGELOG.md: ${explicit}` };
   const pending = outcomeLines.some(line => /^(?:งานที่เหลือ|ยังไม่เสร็จ|ยังไม่ได้(?:แก้|ทำ)|รอแก้ไข|ต้องแก้ต่อ|กำลังพัฒนา)/.test(line));
   if (pending) return { suggestedStatus: "wip", statusEvidence: "บันทึกระบุว่ายังมีส่วนที่ต้องทำต่อ" };
   const blocked = outcomeLines.some(line => /^(?:ติดปัญหา(?:อยู่|ที่)|ทำต่อไม่ได้|ทดสอบไม่ผ่าน)/.test(line));
@@ -136,6 +143,13 @@ function inferProgress(title: string, body: string[]): { suggestedStatus: LogSta
   }
   if (/ยังไม่เสร็จ|ยังไม่ได้(?:แก้|ทำ|ทดสอบ|ดูหน้าจริง)|รอ(?:แก้ไข|ทดสอบ)/.test(text)) return { suggestedStatus: "wip", statusEvidence: "บันทึกระบุว่ายังมีงานหรือการทดสอบที่เหลือ" };
   return { suggestedStatus: "unconfirmed", statusEvidence: "ยังไม่มีข้อความยืนยันว่าทำเสร็จ" };
+}
+
+function changeDetail(body: string[]): string {
+  return body.map(line => line.replace(/^\s*[-*]\s*/, "").replace(/\*\*/g, "").trim())
+    .filter(line => line && !/^สถานะ\s*[:：]/.test(line) && !/^(ทำเสร็จ|กำลังพัฒนา|ยังไม่เสร็จ|ติดปัญหา)$/.test(line))
+    .map(line => line.replace(/^รายละเอียด\s*[:：]\s*/, ""))
+    .join("\n").slice(0, 5000);
 }
 
 // Projects without a CHANGELOG.md often keep their work record in a handoff / notes file, as headings that carry a date,
@@ -179,7 +193,7 @@ function datedHeadingNotes(read: Reader, from: string, to: string): Map<string, 
       }
       const ref = "changelog:" + date + ":" + createHash("sha256").update(name + "|" + title).digest("hex").slice(0, 10);
       const list = out.get(date) ?? [];
-      if (!list.some((n) => n.ref === ref)) list.push({ ref, title, type, logged: false, ...inferProgress(title, body) });
+      if (!list.some((n) => n.ref === ref)) list.push({ ref, title, detail: changeDetail(body), type, logged: false, ...inferProgress(title, body) });
       out.set(date, list);
     }
   }
@@ -210,7 +224,7 @@ function documentedChanges(read: Reader, from: string, to: string): Map<string, 
     for (let j = i + 1; j < lines.length && !/^#{2,3}\s/.test(lines[j]); j++) body.push(lines[j]);
     const completion = inferProgress(title, body);
     const list = changes.get(date) ?? [];
-    if (!list.some(n => n.ref === ref)) list.push({ ref, title, type, logged: false, ...completion });
+    if (!list.some(n => n.ref === ref)) list.push({ ref, title, detail: changeDetail(body), type, logged: false, ...completion });
     changes.set(date, list);
   }
   return changes;

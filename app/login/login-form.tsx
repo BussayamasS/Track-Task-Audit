@@ -36,7 +36,7 @@ export function LoginForm({ setup }: { setup: boolean }) {
         <div className="mb-5 flex items-center gap-3">
           <div className="brand-mark flex size-10 shrink-0 items-center justify-center rounded-xl"><Route size={20} /></div>
           <div className="leading-tight">
-            <h1 className="text-xl font-bold text-ink">Track Task</h1>
+            <h1 className="flex items-center gap-1.5 text-xl font-bold text-ink">Track Task {process.env.NODE_ENV === "development" && <span className="rounded-full bg-amber-soft px-2 py-0.5 text-[11px] font-semibold text-amber">UAT</span>}</h1>
             <p className="mt-0.5 text-sm text-muted">{setup ? "ตั้งค่าครั้งแรก: สร้างบัญชีแอดมิน" : "เข้าสู่ระบบ"}</p>
           </div>
         </div>

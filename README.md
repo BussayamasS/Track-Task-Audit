@@ -12,6 +12,19 @@
 
 ใช้ Node.js 22.13 ขึ้นไป (แนะนำ Node 24 LTS) และ Git ตัวเครื่องต้องเข้าถึง npm registry สำหรับติดตั้ง dependency ตาม lockfile
 
+### UAT บนเครื่องพัฒนา / Production บน VM
+
+ใช้ Git repository ชุดเดียวกัน โดยคำสั่งรันและข้อมูลแยกตามเครื่อง
+
+| Environment | คำสั่ง | URL |
+|---|---|---|
+| UAT (เครื่องพัฒนา) | `npm run dev` | http://localhost:8093 |
+| Production (VM) | `npm run build` แล้ว `npm run start` | http://172.17.80.133:8093 |
+
+UAT แสดงป้าย UAT ใน Sidebar หน้าล็อกอิน และชื่อแท็บเบราว์เซอร์ (Track Task UAT) ใช้ data เดิมในเครื่องพัฒนาเพื่อไม่ให้ข้อมูลที่ทดสอบไว้หาย ส่วน VM ใช้ data ของ VM ตามเดิม โฟลเดอร์ data ไม่อยู่ใน Git หากต้องการเปลี่ยนตำแหน่งข้อมูลเฉพาะเครื่อง ตั้ง TRACK_TASK_DATA ใน .env.local (ไฟล์นี้ถูก ignore) หรือใช้ environment variable ของเครื่อง
+
+เมื่อแก้เว็บใน UAT ให้ทดสอบก่อน push ขึ้น main จากนั้นหยุด Production บน VM เพื่อ pull, build และ start ตามขั้นตอนด้านล่าง ห้ามเปลี่ยน IP ใน package.json ตามเครื่อง เพราะ dev รับ localhost และ start รองรับ IP ของเครื่องที่รันอยู่แล้ว
+
 ### อัปเดตเครื่องที่รันเว็บ (วิธีปกติ)
 
 หยุดเซิร์ฟเวอร์ด้วย Ctrl+C แล้วเปิด PowerShell ในโฟลเดอร์ Track Task บนเครื่องรันเว็บ
@@ -200,3 +213,13 @@ verify ใช้บัญชีและฐานข้อมูลจำลอ�
 - **Personal glass wallpaper**: upload PNG/JPG/WebP in Settings, preview and tune opacity/blur, then save or restore the default. Images are stored per account (DB migration v22).
 
 - **Personal appearance controls**: select a pastel preset or custom colour, preview and adjust glass opacity/blur, and save per account (DB migration v23). Wallpaper remains independent.
+
+- **Local development and VM binding (2026-12-04):** `npm run dev` uses http://localhost:8093. Production `npm run start` listens on port 8093 on all VM interfaces, so the existing VM URL continues to work.
+
+- **2026-12-04:** Web project folder selection works on HTTP VM deployments through the browser folder input. Choose a local folder independently of the VM path; local scans can be imported directly. On HTTPS/localhost the saved folder handle can be reused where supported.
+
+- **2026-12-04:** Project management moved into Web Projects. Select the source folder in Add/Edit Project and use one Update from Folder button. HTTP uses the normal browser folder prompt when refreshing; secure origins can reuse a remembered directory handle.
+
+- **2026-12-04:** Project cards display the saved local folder name and connection status using per-project browser bindings.
+
+- **2026-12-04:** Web Projects supports the standard CHANGELOG.md format: dated sections, one task per heading, explicit status, and details imported into the work record. The page includes a downloadable example.

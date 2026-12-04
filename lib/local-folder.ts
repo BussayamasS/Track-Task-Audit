@@ -36,20 +36,42 @@ async function idbOp<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => ID
 }
 const keyOf = (userId: number, projectId: number) => `${userId}:${projectId}`;
 
-export async function savedFolderName(userId: number, projectId: number): Promise<string | null> {
+export type LocalFolderBinding = { name: string; reusable: boolean };
+
+export async function savedFolderBinding(userId: number, projectId: number): Promise<LocalFolderBinding | null> {
   try {
     const h = await idbOp<Handle>("readonly", (s) => s.get(keyOf(userId, projectId)));
-    return h?.name ?? null;
-  } catch {
-    return null;
-  }
+    if (h?.name) return { name: h.name, reusable: true };
+  } catch { /* browser storage unavailable */ }
+  try {
+    const name = localStorage.getItem("tt-folder-name:" + keyOf(userId, projectId));
+    return name ? { name, reusable: false } : null;
+  } catch { return null; }
 }
 
-/** Lets the visitor pick the folder (must be called straight from a click). Returns its name. */
+export async function savedFolderName(userId: number, projectId: number): Promise<string | null> {
+  return (await savedFolderBinding(userId, projectId))?.name ?? null;
+}
+
+export async function chooseFolderHandle(): Promise<Handle> {
+  return (window as any).showDirectoryPicker({ mode: "read" });
+}
+
+export async function rememberLocalFolder(userId: number, projectId: number, name: string, handle?: Handle) {
+  try {
+    if (handle) await idbOp("readwrite", s => s.put(handle, keyOf(userId, projectId)));
+    else await idbOp("readwrite", s => s.delete(keyOf(userId, projectId)));
+  } catch { /* ordinary folder input still works */ }
+  try {
+    if (name) localStorage.setItem("tt-folder-name:" + keyOf(userId, projectId), name);
+    else localStorage.removeItem("tt-folder-name:" + keyOf(userId, projectId));
+  } catch { /* storage unavailable */ }
+}
+
 export async function pickLocalFolder(userId: number, projectId: number): Promise<string> {
-  const h: Handle = await (window as any).showDirectoryPicker({ mode: "read", id: "tt-project-" + projectId });
-  await idbOp("readwrite", (s) => s.put(h, keyOf(userId, projectId)));
-  return h.name as string;
+  const handle = await chooseFolderHandle();
+  await rememberLocalFolder(userId, projectId, handle.name, handle);
+  return handle.name;
 }
 
 /** Reads the saved folder: files last saved between `from` and `to` (local days), plus the notes files. */
@@ -86,6 +108,27 @@ export async function scanLocalFolder(userId: number, projectId: number, from: s
       const f: File = await (await root.getFileHandle(name)).getFile();
       if (f.size <= MAX_DOC) docs[name] = await f.text();
     } catch { /* not there */ }
+  }
+  return { files, docs, truncated };
+}
+
+/** Ordinary folder input works on HTTP as well as HTTPS. Only metadata and dated notes are sent. */
+export async function scanSelectedFiles(selected: File[], from: string, to: string): Promise<LocalScan> {
+  const files: LocalFile[] = [];
+  const docs: Record<string, string> = {};
+  let seen = 0;
+  let truncated = false;
+  for (const file of selected) {
+    const parts = file.webkitRelativePath.split("/").slice(1);
+    if (!parts.length || parts.slice(0, -1).some(p => SKIP_DIRS.has(p) || p.startsWith("."))) continue;
+    const name = parts[parts.length - 1];
+    if (SKIP_FILE.test(name)) continue;
+    if (parts.length === 1 && DOC_FILES.includes(name) && file.size <= MAX_DOC) {
+      try { docs[name] = await file.text(); } catch { /* unavailable */ }
+    }
+    if (seen++ >= MAX_FILES) { truncated = true; continue; }
+    const day = ymd(new Date(file.lastModified));
+    if (day >= from && day <= to) files.push({ path: parts.join("/"), day, time: file.lastModified });
   }
   return { files, docs, truncated };
 }

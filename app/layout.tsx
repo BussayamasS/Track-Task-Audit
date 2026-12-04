@@ -13,7 +13,7 @@ import "./globals.css";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "Track Task", description: "บันทึกงานประจำวัน หัวข้อที่คุยกับฝ่ายอื่น ความคืบหน้าโปรเจกต์เว็บ และงวดงานตรวจสอบรายเดือน" };
+export const metadata: Metadata = { title: process.env.NODE_ENV === "development" ? "Track Task UAT" : "Track Task", description: "บันทึกงานประจำวัน หัวข้อที่คุยกับฝ่ายอื่น ความคืบหน้าโปรเจกต์เว็บ และงวดงานตรวจสอบรายเดือน" };
 
 // Applies a saved light/dark choice before first paint so there is no flash.
 const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("tt-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}})()`;
@@ -32,7 +32,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       </head>
       <body data-wallpaper={wallpaper ? "custom" : undefined} data-appearance={appearance ? "custom" : undefined} style={{ ...wallpaperStyle, ...(appearance ? appearanceStyle(appearance) : {}) }}>
         {ctx ? (
-          <Shell projectOptions={allWorkProjectNames()} categoryOptions={allCategoryNames()} ownerOptions={allWorkOwnerNames()} people={listUsers().map(({ id, name, username, emoji, avatarVer }) => ({ id, name, username, emoji, avatarVer }))} me={ctx.me} viewing={ctx.viewing} categories={listWorkCategories()} cycles={listCycles()} dueCount={due}>{children}</Shell>
+          <Shell isUat={process.env.NODE_ENV === "development"} projectOptions={allWorkProjectNames()} categoryOptions={allCategoryNames()} ownerOptions={allWorkOwnerNames()} people={listUsers().map(({ id, name, username, emoji, avatarVer }) => ({ id, name, username, emoji, avatarVer }))} me={ctx.me} viewing={ctx.viewing} categories={listWorkCategories()} cycles={listCycles()} dueCount={due}>{children}</Shell>
         ) : (
           children
         )}

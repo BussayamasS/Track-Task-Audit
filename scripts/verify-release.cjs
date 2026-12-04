@@ -113,6 +113,38 @@ async function smoke() {
   setUser(jane);
   await actions.saveProject({ name: "Web fixture", kind: "own", color: "#b8defa", repoPath: "", note: "" });
   const projectId = latest(jane, "projects");
+  const { scanSelectedFiles } = require("../lib/local-folder.ts");
+  const selectedFile = (relativePath, text) => {
+    const file = new File([text], relativePath.split("/").pop(), { lastModified: new Date(day + "T12:00:00").getTime() });
+    Object.defineProperty(file, "webkitRelativePath", { value: relativePath });
+    return file;
+  };
+  const browserScan = await scanSelectedFiles([selectedFile("project/app/test.ts", "source"), selectedFile("project/node_modules/dependency.js", "ignore"), selectedFile("project/HANDOFF.md", "dated notes")], day, day);
+  assert.ok(browserScan.files.some(f => f.path === "app/test.ts"));
+  assert.ok(!browserScan.files.some(f => f.path.includes("node_modules")));
+  assert.equal(browserScan.docs["HANDOFF.md"], "dated notes");
+  pass("browser folder input metadata and document scanning");
+  const changelog = `# Changelog
+## ${day}
+### Fix example
+- รายละเอียด: ปรับสูตรคำนวณ
+- สถานะ: ติดปัญหา
+### เพิ่มหน้าสรุป
+- รายละเอียด: เพิ่มกราฟ
+- สถานะ: ทำเสร็จ
+### แก้ไขสูตร
+- รายละเอียด: แก้แล้วบางส่วน
+- สถานะ: กำลังพัฒนา
+- งานที่เหลือ: ทดสอบข้อมูล
+`;
+  const changelogDays = await actions.analyzeUpload(projectId, day, day, [], { "CHANGELOG.md": changelog });
+  const entries = changelogDays[0].notes;
+  assert.deepEqual(entries.map(n => n.suggestedStatus), ["blocked", "done", "wip"]);
+  assert.equal(entries[1].detail, "เพิ่มกราฟ");
+  assert.ok(entries[2].detail.includes("งานที่เหลือ"));
+  await actions.importCommits(projectId, [{ date: day, title: entries[1].title, area: "", type: entries[1].type, ref: entries[1].ref, detail: entries[1].detail, status: entries[1].suggestedStatus }]);
+  assert.equal(dbOf(jane).prepare("SELECT detail FROM logs WHERE ref=?").get(entries[1].ref).detail, "เพิ่มกราฟ");
+  pass("standard CHANGELOG explicit status and detail import");
   const analysis = await actions.analyzeUpload(projectId, day, day, [{ path: "app/test.ts", day, time: new Date(day).getTime() }], {});
   assert.ok(analysis.some(d => d.files.some(file => file.path === "app/test.ts")));
   assert.equal(await actions.saveDayNotes(projectId, day, [{ title: "Imported activity", type: "other", status: "wip", area: "Web", files: [{ path: "app/test.ts", added: null, deleted: null, where: [] }] }]), 1);

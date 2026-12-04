@@ -1,12 +1,13 @@
 "use client";
 
 import { celebratePet } from "@/components/PetCompanion";
+import { RefreshCw } from "lucide-react";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { analyzeUpload, fetchFolderActivity, saveLog, setLogStatus, syncDocumentedStatuses } from "@/app/actions";
-import { localFolderSupported, pickLocalFolder, savedFolderName, scanLocalFolder } from "@/lib/local-folder";
+import { localFolderSupported, rememberLocalFolder, savedFolderBinding, type LocalFolderBinding, scanLocalFolder, scanSelectedFiles, type LocalScan } from "@/lib/local-folder";
+import { ProjectDialog } from "@/components/ProjectDialog";
 import { CommitImport } from "@/components/CommitImport";
 import { LogDialog } from "@/components/LogDialog";
 import { Empty, PageHead, Pill, toast, toastError, uniq } from "@/components/ui";
@@ -18,7 +19,7 @@ import { DayNotes } from "@/components/DayNotes";
 import { CommitList, FileChangeList } from "@/components/FileChanges";
 
 type DateRange = { from: string; to: string };
-type Scan = { key: string; projectId: number; days: DayActivity[]; at: number };
+type Scan = { key: string; projectId: number; days: (DayActivity & { logged: number })[]; at: number };
 const tally = (days: DayActivity[]) => ({
   notes: days.reduce((n, d) => n + d.notes.length, 0),
   files: days.reduce((n, d) => n + d.files.length, 0),
@@ -28,9 +29,9 @@ const tally = (days: DayActivity[]) => ({
 const clock = (ms: number) => new Date(ms).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const delta = (n: number) => (n > 0 ? ` (+${n})` : n < 0 ? ` (${n})` : "");
 
-export function ProjectsView({ projects, logs, userId }: { projects: Project[]; logs: Log[]; userId: number }) {
+export function ProjectsView({ projects, logs, userId, initialProjectId }: { initialProjectId?: number; projects: Project[]; logs: Log[]; userId: number }) {
   const router = useRouter();
-  const [id, setId] = useState(projects[0]?.id ?? 0);
+  const [id, setId] = useState(projects.some(p => p.id === initialProjectId) ? initialProjectId! : projects[0]?.id ?? 0);
   const [statusFilter, setStatusFilter] = useState<LogStatus | null>(null);
   const [from, setFrom] = useState(addDays(today(), -29));
   const [to, setTo] = useState(today());
@@ -48,14 +49,34 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
   const [savingStatus, startStatus] = useTransition();
   const project = projects.find(p => p.id === id);
   // a folder on the visitor's own computer, read by their browser (for projects with no folder on the server)
-  const [localName, setLocalName] = useState<string | null>(null);
+  const [projectDialog, setProjectDialog] = useState<{ project?: Project } | null>(null);
+  const [bindings, setBindings] = useState<Record<number, LocalFolderBinding | null>>({});
+  const binding = bindings[id];
+  const localName = binding?.name ?? null;
+  const projectIds = projects.map(p => p.id).join(",");
   const [localOk, setLocalOk] = useState(false);
+  const [source, setSource] = useState<"local" | "server">("local");
+  const folderInput = useRef<HTMLInputElement>(null);
   useEffect(() => { setLocalOk(localFolderSupported()); }, []);
-  useEffect(() => { let on = true; savedFolderName(userId, id).then(n => { if (on) setLocalName(n); }); return () => { on = false; }; }, [userId, id]);
-  async function scanLocal() {
+  useEffect(() => {
+    let active = true;
+    const ids = projectIds ? projectIds.split(",").map(Number) : [];
+    Promise.all(ids.map(async pid => [pid, await savedFolderBinding(userId, pid)] as const)).then(entries => {
+      if (active) setBindings(Object.fromEntries(entries));
+    });
+    return () => { active = false; };
+  }, [userId, projectIds]);
+  async function scanLocal(selected?: File[]) {
+    setSource("local");
+    setActivityResult(null);
     setLoading(true);
     try {
-      const scanned = await scanLocalFolder(userId, id, from, to);
+      if (selected?.length) {
+        const name = selected[0].webkitRelativePath.split("/")[0];
+        if (localName && localName !== name) throw new Error("โปรดเลือกโฟลเดอร์เดิม หรือเปลี่ยนโฟลเดอร์ในหน้าแก้ไขโปรเจกต์");
+        await rememberLocalFolder(userId, id, name); setBindings(current => ({ ...current, [id]: { name, reusable: false } }));
+      }
+      const scanned: LocalScan = selected ? await scanSelectedFiles(selected, from, to) : await scanLocalFolder(userId, id, from, to);
       const days = await analyzeUpload(id, from, to, scanned.files, scanned.docs);
       const scan: Scan = { key: activityKey, projectId: id, days, at: Date.now() };
       lastScan.current = scan;
@@ -68,17 +89,15 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
       setLoading(false);
     }
   }
-  async function chooseLocal() {
-    try {
-      setLocalName(await pickLocalFolder(userId, id));
-    } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") return; // closed the picker
-      return toastError(e);
-    }
-    await scanLocal();
+  function updateProject() {
+    if (localName) {
+      if (localOk && binding?.reusable) void scanLocal();
+      else folderInput.current?.click();
+    } else if (project?.repoPath) updateFromFolder();
+    else setProjectDialog({ project });
   }
   const activityKey = JSON.stringify([id, project?.repoPath ?? "", from, to]);
-  const activity = activityResult && activityResult.projectId === id ? activityResult.days.filter(d => d.date >= from && d.date <= to) : null;
+  const activity = activityResult && activityResult.projectId === id && activityResult.key === activityKey ? activityResult.days.filter(d => d.date >= from && d.date <= to) : null;
   const records = logs.filter(l => l.projectId === id);
   const visibleRecords = records.filter(l => l.date >= from && l.date <= to);
   const progressRecords = visibleRecords.filter(l => !isFolderSummary(l) || !activity?.find(d => d.date === l.date)?.notes.length);
@@ -103,6 +122,7 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
 
   useEffect(() => {
     let active = true;
+    if (source !== "server") return;
     setLoading(false);
     if (project?.repoPath && from <= to) {
       // background re-reads stay quiet; only the first read of a project and the button show the loading state
@@ -127,7 +147,7 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
         .finally(() => { if (active) setLoading(false); });
     }
     return () => { active = false; };
-  }, [id, project?.repoPath, from, to, scanVersion, activityKey]);
+  }, [id, project?.repoPath, from, to, scanVersion, activityKey, source]);
 
   useEffect(() => {
     const poke = () => {
@@ -144,6 +164,8 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
   }, [followToday, to, router]);
 
   function updateFromFolder() {
+    setSource("server");
+    setActivityResult(null);
     manualScan.current = true;
     if (followToday && to !== today()) setTo(today());
     setLoading(true);
@@ -175,22 +197,24 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
   return (
     <>
       <PageHead title="โปรเจกต์เว็บ" sub="ติดตามสิ่งที่เพิ่มใหม่ สิ่งที่อัปเดต และสถานะของงาน">
-        <Link href="/settings" className="btn">จัดการโปรเจกต์</Link>
+        <button className="btn btn-primary" onClick={() => setProjectDialog({})}>+ เพิ่มโปรเจกต์</button>
       </PageHead>
       <div className="grid gap-3 sm:grid-cols-2 mb-5">
         {projects.map(p => (
-          <button key={p.id} className={`panel text-left ${id === p.id ? "!border-brand" : ""}`} onClick={() => { setId(p.id); setStatusFilter(null); }}>
+          <button key={p.id} className={`panel text-left ${id === p.id ? "!border-brand" : ""}`} onClick={() => { setId(p.id); setStatusFilter(null); setSource("local"); setActivityResult(null); }}>
             <div className="flex items-center gap-2">
               <span className="size-3 rounded-full" style={{ background: p.color }} />
               <b>{p.name}</b>
             </div>
-            <p className="mt-2 text-sm text-muted">{p.repoPath ? "เชื่อมโฟลเดอร์แล้ว" : "ยังไม่ได้กำหนดโฟลเดอร์"}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+              {bindings[p.id] ? <><span className="pill pill-ok">{bindings[p.id]?.reusable ? "เชื่อมโฟลเดอร์แล้ว" : "บันทึกโฟลเดอร์แล้ว"}</span><span className="text-muted break-all">{bindings[p.id]?.name}</span></> : p.repoPath ? <span className="pill pill-info">โฟลเดอร์บน VM</span> : p.id in bindings ? <span className="text-muted">ยังไม่ได้กำหนดโฟลเดอร์</span> : <span className="text-muted">กำลังตรวจโฟลเดอร์...</span>}
+            </div>
           </button>
         ))}
       </div>
       {project ? (
         <section className="panel">
-          <h2 className="text-lg font-bold">{project.name} · ความคืบหน้ารายวัน</h2>
+          <div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-bold">{project.name}</h2><p className="text-xs text-muted">{localName ? `โฟลเดอร์: ${localName}` : project.repoPath ? "โฟลเดอร์บนเซิร์ฟเวอร์" : "ยังไม่ได้เลือกโฟลเดอร์"}</p></div><button className="btn btn-sm" onClick={() => setProjectDialog({ project })}>แก้ไขโปรเจกต์</button></div>
           <div className="flex flex-wrap items-end gap-2 my-4">
             <label className="text-sm">ตั้งแต่<input className="input block" type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
             <label className="text-sm">ถึง<input className="input block" type="date" value={to} onChange={e => { setTo(e.target.value); setFollowToday(e.target.value === today()); }} /></label>
@@ -199,26 +223,18 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
                 <button key={n} type="button" aria-pressed={followToday && from === addDays(today(), -n + 1)} onClick={() => { setFrom(addDays(today(), -n + 1)); setTo(today()); setFollowToday(true); }}>{label}</button>
               ))}
             </div>
-            {project.repoPath ? (
-              <button className="btn" disabled={loading || from > to} onClick={updateFromFolder}>{loading ? "กำลังอ่าน..." : "อัปเดตจากโฟลเดอร์"}</button>
-            ) : localOk ? (
-              localName ? (
-                <>
-                  <button className="btn btn-primary" disabled={loading || from > to} onClick={scanLocal} title="อ่านโฟลเดอร์ในเครื่องคุณอีกครั้ง">{loading ? "กำลังอ่าน..." : "อัปเดตจากโฟลเดอร์ในเครื่อง"}</button>
-                  <button className="btn btn-ghost btn-sm" disabled={loading} onClick={chooseLocal} title={"โฟลเดอร์ที่เลือกไว้: " + localName}>เปลี่ยนโฟลเดอร์ ({localName})</button>
-                </>
-              ) : (
-                <button className="btn btn-primary" disabled={loading} onClick={chooseLocal}>เลือกโฟลเดอร์ในเครื่องฉัน</button>
-              )
-            ) : (
-              <span className="self-center text-xs text-muted">อ่านโฟลเดอร์ในเครื่องได้เฉพาะ Chrome / Edge</span>
-            )}
+            <input type="file" hidden ref={folderInput} {...{ webkitdirectory: "", directory: "" }} multiple onChange={e => {
+              const selected = Array.from(e.target.files ?? []);
+              e.target.value = "";
+              if (selected.length) void scanLocal(selected);
+            }} />
+            <button className="btn btn-primary" disabled={loading || from > to} onClick={updateProject} title="อ่านไฟล์และ CHANGELOG.md ล่าสุดของโปรเจกต์นี้"><RefreshCw size={16} className={loading ? "animate-spin" : ""} />{loading ? "กำลังรีเฟรช..." : "รีเฟรชข้อมูลโฟลเดอร์"}</button>
             {activityResult && activityResult.projectId === id && <span className="self-center text-xs text-muted" title="ระบบอ่านโฟลเดอร์ใหม่เองเมื่อกลับมาที่หน้านี้และทุก 1 นาที">ตรวจล่าสุด {clock(activityResult.at)}</span>}
-            <button className="btn" disabled={!project.repoPath || from > to} onClick={() => setImportRange({ from, to })}>นำเข้ากิจกรรม</button>
-            {(() => { const t = activity?.find(d => d.date === today()); return t && t.files.length > 0 ? <button className="btn btn-primary" onClick={() => setDayNotes({ date: t.date, files: t.files, commits: t.commits ?? [] })}>วันนี้ทำอะไรบ้าง ({t.files.length} ไฟล์)</button> : null; })()}
+            <button className="btn" disabled={(source === "local" ? !activityResult || activityResult.key !== activityKey || activityResult.projectId !== id : !project.repoPath) || from > to || loading} onClick={() => setImportRange({ from, to })}>นำเข้ากิจกรรม</button>
             <button className="btn btn-primary" onClick={focusQuickProgress}>+ เพิ่มความคืบหน้า</button>
           </div>
 
+          <ChangelogGuide />
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-6">
             {Object.keys(LOG_STATUS).map(key => (
               <button key={key} type="button" aria-pressed={statusFilter === key}
@@ -271,7 +287,7 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
                   {PROJECT_LOG_GROUPS.filter(g => g.key !== "other").map(group => {
                     const groupRecords = dayRecords.filter(l => group.types.includes(l.type));
                     const groupNotes = notes.filter(n => group.types.includes(n.type));
-                    if (statusFilter && !groupRecords.length && !groupNotes.length) return null;
+                    if (!groupRecords.length && !groupNotes.length) return null;
                     return (
                       <section key={group.key} className="rounded-xl border border-line overflow-hidden">
                         <h4 className="bg-surface-2 px-3 py-2 text-sm font-semibold">{group.title}</h4>
@@ -282,9 +298,10 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
                               <div key={note.ref} className="flex flex-wrap items-start justify-between gap-2 px-3 py-3">
                                 <div className="flex-1 min-w-[160px]">
                                   <p className="font-medium">{note.title}</p>
-                                  <p className="text-xs text-muted mt-1">จากบันทึกการพัฒนา · {note.statusEvidence}</p>
+                                  {note.detail && <p className="mt-1 whitespace-pre-wrap text-sm text-text">{note.detail}</p>}
+                                  <p className="text-xs text-muted mt-1">รอบันทึก · {PROJECT_LOG_TYPES[note.type]}</p>
                                 </div>
-                                <Pill map={LOG_STATUS} value={note.suggestedStatus} />
+                                <span title={note.statusEvidence}><Pill map={LOG_STATUS} value={note.suggestedStatus} /></span>
                                 <button className="btn btn-sm" onClick={() => setImportRange({ from: date, to: date })}>บันทึก</button>
                               </div>
                             ))}
@@ -305,7 +322,7 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
                               <p className="text-xs text-muted mt-1">พบการแก้ไข {detected.files.length} ไฟล์ · ยังไม่ได้บันทึก</p>
                             </div>
                             <Pill map={LOG_STATUS} value="unconfirmed" />
-                            <button className="btn btn-sm btn-primary" onClick={() => setDayNotes({ date, files: detected.files, commits: detected.commits ?? [] })}>บันทึกว่าทำอะไรบ้าง</button>
+                            <button className="btn btn-sm btn-primary" onClick={() => setDayNotes({ date, files: detected.files, commits: detected.commits ?? [] })}>จัดทำสรุปจากไฟล์</button>
                           </div>
                           <details className="mt-2 text-xs text-muted">
                             <summary className="cursor-pointer">ดูรายละเอียดไฟล์{detected.commits?.length ? ` และ commit (${detected.commits.length})` : ""}</summary>
@@ -336,11 +353,48 @@ export function ProjectsView({ projects, logs, userId }: { projects: Project[]; 
         </section>
       ) : <Empty title="ยังไม่มีโปรเจกต์เว็บ" />}
       {dayNotes && <DayNotes projectId={id} date={dayNotes.date} files={dayNotes.files} commits={dayNotes.commits} onClose={() => setDayNotes(null)} />}
-      {importRange && <CommitImport projects={projects} initialProjectId={id} initialFrom={importRange.from} initialTo={importRange.to} onClose={() => setImportRange(null)} />}
+      {projectDialog && <ProjectDialog project={projectDialog.project} userId={userId} from={from} to={to} onClose={() => setProjectDialog(null)} onDeleted={() => { setId(projects.find(p => p.id !== projectDialog.project?.id)?.id ?? 0); setActivityResult(null); setSource("local"); setBindings(current => { const next = { ...current }; delete next[projectDialog.project!.id]; return next; }); }} onSaved={(savedId, name, days) => {
+        setId(savedId); setBindings(current => ({ ...current, [savedId]: name ? { name, reusable: false } : null }));
+        void savedFolderBinding(userId, savedId).then(saved => setBindings(current => ({ ...current, [savedId]: saved }))); setSource("local"); setStatusFilter(null);
+        const scan = days ? { key: JSON.stringify([savedId, "", from, to]), projectId: savedId, days, at: Date.now() } : null;
+        setActivityResult(scan); lastScan.current = scan;
+      }} />}
+      {importRange && <CommitImport localDays={source === "local" ? (activityResult?.days ?? []).map(d => ({ ...d, logged: records.filter(l => l.date === d.date && isFolderSummary(l)).length, notes: d.notes.map(n => ({ ...n, logged: records.some(l => l.ref === n.ref) })) })) : undefined} projects={projects} initialProjectId={id} initialFrom={importRange.from} initialTo={importRange.to} onClose={() => setImportRange(null)} />}
       {adding && <LogDialog defaultProjectId={id} defaultDate={adding} projects={projects} areas={uniq(records.map(l => l.area))} onClose={() => setAdding(null)} />}
       {editing && <LogDialog log={editing} projects={projects} areas={uniq(records.map(l => l.area))} onClose={() => setEditing(null)} />}
     </>
   );
+}
+
+function ChangelogGuide() {
+  const template = `# Changelog
+
+## ${today()}
+
+### เพิ่มหน้าสรุปผล
+- รายละเอียด: เพิ่มกราฟแสดงผลการตรวจสอบ
+- สถานะ: ทำเสร็จ
+
+### แก้ไขการคำนวณ
+- รายละเอียด: ปรับสูตรคำนวณ
+- สถานะ: กำลังพัฒนา
+- งานที่เหลือ: ทดสอบข้อมูลจริง
+`;
+  function download() {
+    const url = URL.createObjectURL(new Blob([template], { type: "text/markdown;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url; link.download = "CHANGELOG.md"; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return <details className="mb-5 rounded-xl border border-line bg-surface-2/50 px-4 py-3">
+    <summary className="cursor-pointer text-sm font-semibold">วิธีบันทึกความคืบหน้าใน CHANGELOG.md</summary>
+    <div className="mt-3 space-y-2">
+      <p className="text-sm text-muted">วางไฟล์ในโฟลเดอร์หลักของโปรเจกต์ ใช้วันที่ ค.ศ. และแยกหัวข้องานละหนึ่งรายการ</p>
+      <pre className="overflow-x-auto rounded-xl bg-surface p-3 text-xs text-ink whitespace-pre-wrap">{template}</pre>
+      <p className="text-xs text-muted">สถานะที่รองรับ: ทำเสร็จ, กำลังพัฒนา, ยังไม่เสร็จ, ติดปัญหา, ยังไม่เริ่ม</p>
+      <button type="button" className="btn btn-sm" onClick={download}>ดาวน์โหลดตัวอย่าง CHANGELOG.md</button>
+    </div>
+  </details>;
 }
 
 function QuickProgress({ projectId, date, inputRef, onSaved }: {

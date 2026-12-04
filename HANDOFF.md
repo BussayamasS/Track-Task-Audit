@@ -20,7 +20,7 @@ Next.js 15 (App Router, server actions) · React 19 · TypeScript · Tailwind CS
 
 ```powershell
 npm install        # ครั้งแรก
-npm run dev        # http://172.17.80.133:8093  (หรือ start.bat)
+npm run dev        # http://localhost:8093  (หรือ start.bat)
 npx tsc --noEmit   # ตรวจ type (ยังไม่มี test อัตโนมัติ)
 ```
 
@@ -277,7 +277,7 @@ legacy/track-task.html  เวอร์ชันแรกบน claude.ai (เ�
 - **Accounts are created by an admin** on `/team` (temporary password, `must_change` forces a change at first login; admin can reset passwords and remove accounts - the folder is moved to `data/removed-users/`, not deleted). 5 wrong passwords for a name → 1 minute lock (in memory).
 - **Admin-only:** reading folders/git of the server machine (`fetchCommits`, `fetchFolderActivity`, `fetchFileDiff`, `findRepos`, and saving a project's `repoPath`). Today's folder reminder is skipped while viewing someone.
 - `middleware.ts` redirects anyone without a `tt_session` cookie to `/login` (APIs get 401); real validation happens in `lib/auth.ts`.
-- Sharing with colleagues: the app runs on one machine (`npm run dev`, host `172.17.80.133`, port 8093); others open `http://172.17.80.133:8093`. Allow the port in Windows Firewall. The cookie is not `Secure` (plain http on the LAN); put it behind https if it is ever exposed beyond the LAN. The auth page `/login` is the only public route.
+- Sharing with colleagues: the app runs on the VM (`npm run build` then `npm run start`, host `0.0.0.0`, port 8093); others open `http://172.17.80.133:8093`. Allow the port in Windows Firewall. The cookie is not `Secure` (plain http on the LAN); put it behind https if it is ever exposed beyond the LAN. The auth page `/login` is the only public route.
 
 ## Profiles
 
@@ -341,3 +341,14 @@ Clicking an existing topic (Today, Topics, Cycles) now opens `components/TopicDe
 - `npm run verify:http` starts a production build on a disposable loopback port and checks page rendering and key HTTP endpoints.
 - Server update and restart use `update-server.ps1` and `start-server.ps1`; the checkout is only fast-forwarded after a staged release passes all checks. Actual data is kept at the original absolute TRACK_TASK_DATA location. TRACK_TASK_REPO_ROOT preserves project-folder discovery.
 - Build no longer depends on fetching Google Fonts; use locally installed Prompt/IBM Plex Mono with Thai system font fallbacks.
+
+## โน้ต: เมนู "โปรเจกต์เว็บ" (/projects) ยังใช้งานได้ไม่เต็มที่ (4 ธ.ค. 2026)
+
+เมนูนี้ยังอยู่ในช่วงทดลอง (UAT) มีข้อจำกัดดังนี้ งานทั่วไปและหน้ารวมไม่ได้รับผลกระทบ
+
+- **อ่านโฟลเดอร์/git ได้เฉพาะเครื่องที่รันเว็บ และเฉพาะแอดมิน**: การตั้งโฟลเดอร์โปรเจกต์ (`repoPath`) และ "อัปเดตจากโฟลเดอร์ / นำเข้ากิจกรรม" อ่านดิสก์ของเครื่องเซิร์ฟเวอร์ ถ้าเซิร์ฟเวอร์เป็น VM จะไม่เห็นโฟลเดอร์ในเครื่องผู้ใช้ และบน VM ต้องมีโฟลเดอร์โปรเจกต์อยู่จริงที่ path เดียวกัน (path ในเครื่องพัฒนาไม่ติดไปกับ git เพราะอยู่ใน `data/`)
+- **ผู้ใช้ทั่วไปใช้ "เลือกโฟลเดอร์ในเครื่องฉัน"**: ใช้ได้เฉพาะ Chrome/Edge (`showDirectoryPicker`) ต้องอนุญาตสิทธิ์ใหม่ทุกครั้งที่เปิดเบราว์เซอร์ ไม่มีข้อมูล git commit และ diff ระดับบรรทัด ไม่ตรวจซ้ำอัตโนมัติ และปุ่ม "นำเข้ากิจกรรม" ยังใช้ได้กับโฟลเดอร์ฝั่งเซิร์ฟเวอร์เท่านั้น
+- **วันที่ของไฟล์ไม่แม่นยำ**: โฟลเดอร์ที่ไม่ใช่ git ใช้วันที่แก้ไขไฟล์ล่าสุด (mtime) ไฟล์ที่แก้หลายวันจะไปอยู่วันล่าสุดวันเดียว ไฟล์ที่ถูกลบไม่แสดง และ "ส่วนของเว็บที่แก้" เป็นการเดาจากชื่อโฟลเดอร์
+- **ข้อความสรุปต้องตรวจเอง**: ชื่อรายการและสถานะที่ระบบเดามาจาก commit / CHANGELOG / HANDOFF อาจไม่ตรงกับงานจริง ต้องแก้ก่อนกดบันทึก "อัปเดตจากโฟลเดอร์" ปรับสถานะเฉพาะรายการที่ยังเป็น "ยังไม่ยืนยัน" รายการที่บันทึกแล้วไม่ตามการแก้ CHANGELOG ภายหลัง และถ้าแก้หัวข้อ `###` ใน CHANGELOG จะกลายเป็นรายการใหม่
+- **ยังเป็นระบบแยกจากงานทั่วไป**: ความคืบหน้าโปรเจกต์เว็บ (`project_id` ไม่ว่าง) ไม่ซิงก์ระหว่างผู้ใช้ ไม่มีหลายเจ้าของ/ความสำคัญ และไม่อยู่ในหน้ารวมแท็บ "ความคืบหน้าทุกคน" (แท็บนั้นแสดงเฉพาะงานทั่วไป)
+- **ข้อมูลโปรเจกต์ตั้งในหน้าตั้งค่า**: ชื่อ สี และโฟลเดอร์ ต้องตั้งซ้ำบนแต่ละเครื่อง ถ้าไม่ได้คัดลอก `data/` ไปด้วย

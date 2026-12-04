@@ -36,7 +36,7 @@ const GROUPS: { label: string; items: { href: string; label: string; icon: Lucid
   { label: "ระบบ", items: [{ href: "/team", label: "ทีม", icon: Users }, { href: "/settings", label: "ตั้งค่า", icon: Cog }] },
 ];
 
-export function Shell({ children, categories, cycles, dueCount, me, viewing, people, projectOptions, categoryOptions, ownerOptions }: { children: ReactNode; categories: WorkCategory[]; cycles: Cycle[]; dueCount: number; me: User; viewing: User | null; people: WorkPerson[]; projectOptions: string[]; categoryOptions: string[]; ownerOptions: string[] }) {
+export function Shell({ children, categories, cycles, dueCount, me, viewing, people, projectOptions, categoryOptions, ownerOptions, isUat = false }: { isUat?: boolean; children: ReactNode; categories: WorkCategory[]; cycles: Cycle[]; dueCount: number; me: User; viewing: User | null; people: WorkPerson[]; projectOptions: string[]; categoryOptions: string[]; ownerOptions: string[] }) {
   const path = usePathname();
   const router = useRouter();
   const leaveView = async () => {
@@ -97,7 +97,7 @@ export function Shell({ children, categories, cycles, dueCount, me, viewing, peo
         <div className="flex h-[84px] items-center gap-3 px-4">
           <div className="brand-mark flex size-9 shrink-0 items-center justify-center rounded-xl"><Route size={18} /></div>
           <div className="min-w-0 leading-tight">
-            <div className="text-[17px] font-bold text-ink">Track Task</div>
+            <div className="flex items-center gap-1.5 text-[17px] font-bold text-ink">Track Task {isUat && <span className="rounded-full bg-amber-soft px-2 py-0.5 text-[10px] font-semibold text-amber">UAT</span>}</div>
             <div className="mt-1 text-[12.5px] text-muted">บันทึกงานและงวดตรวจสอบ</div>
           </div>
         </div>

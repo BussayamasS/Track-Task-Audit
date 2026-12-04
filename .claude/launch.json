@@ -9,7 +9,7 @@
         "dev"
       ],
       "port": 8093,
-      "url": "http://172.17.80.133:8093"
+      "url": "http://localhost:8093"
     },
     {
       "name": "track-task-test",

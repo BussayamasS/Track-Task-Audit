@@ -50,9 +50,9 @@ function PickFields({ p, upd, withStatus }: { p: Pick; upd: (x: Partial<Pick>) =
   );
 }
 
-export function CommitImport({ projects, onClose, initialProjectId, initialFrom, initialTo }: { projects: Project[]; onClose: () => void; initialProjectId?: number; initialFrom?: string; initialTo?: string }) {
+export function CommitImport({ projects, onClose, initialProjectId, initialFrom, initialTo, localDays }: { localDays?: Day[]; projects: Project[]; onClose: () => void; initialProjectId?: number; initialFrom?: string; initialTo?: string }) {
   const router = useRouter();
-  const withDir = projects.filter((p) => p.repoPath);
+  const withDir = localDays ? projects.filter(p => p.id === initialProjectId) : projects.filter((p) => p.repoPath);
   const [pid, setPid] = useState<number | "">(initialProjectId ?? withDir[0]?.id ?? "");
   const [from, setFrom] = useState(initialFrom ?? addDays(today(), -6));
   const [to, setTo] = useState(initialTo ?? today());
@@ -71,7 +71,7 @@ export function CommitImport({ projects, onClose, initialProjectId, initialFrom,
     setError("");
     startLoad(async () => {
       try {
-        const ds = await fetchFolderActivity(Number(pid), from, to);
+        const ds = localDays ? localDays.filter(d => d.date >= from && d.date <= to) : await fetchFolderActivity(Number(pid), from, to);
         setDays(ds);
         setDayPicks(Object.fromEntries(ds.map((d) => [d.date, { on: !d.logged && !d.notes.length && d.files.length > 0, title: d.suggestion, area: d.areas[0]?.area ?? "", type: "other" as LogType, status: "unconfirmed" as LogStatus }])));
         setNotePicks(Object.fromEntries(ds.flatMap(d => d.notes.map(n => [
@@ -81,7 +81,7 @@ export function CommitImport({ projects, onClose, initialProjectId, initialFrom,
         setDays(null);
         setError(e instanceof Error ? e.message : "อ่านโฟลเดอร์ไม่สำเร็จ");
       }
-      const cs = await fetchCommits(Number(pid), from, to, mine).catch(() => [] as Commit[]);
+      const cs = localDays ? [] : await fetchCommits(Number(pid), from, to, mine).catch(() => [] as Commit[]);
       setCommits(cs);
       setPicks(Object.fromEntries(cs.map((c) => [c.hash, { on: false, title: clean(c.subject), area: c.area, type: guessType(c.subject), status: "unconfirmed" as LogStatus }])));
     });
@@ -125,7 +125,7 @@ export function CommitImport({ projects, onClose, initialProjectId, initialFrom,
     startSave(async () => {
       try {
         const items = [
-          ...chosenNotes.map(({ date, note }) => ({ ...notePicks[note.ref], date, ref: note.ref, detail: "จากบันทึกการพัฒนา (Changelog)" })),
+          ...chosenNotes.map(({ date, note }) => ({ ...notePicks[note.ref], date, ref: note.ref, detail: note.detail || "จากบันทึกการพัฒนา (Changelog)" })),
           ...chosenDays.map((d) => ({ ...dayPicks[d.date], date: d.date, ref: "", detail: dayDetail(d) })),
           ...chosenCommits.map((c) => ({ ...picks[c.hash], date: c.date, ref: c.short, detail: c.body })),
         ];
@@ -151,8 +151,8 @@ export function CommitImport({ projects, onClose, initialProjectId, initialFrom,
                   {withDir.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
               </Field>
-              <Field label="ตั้งแต่" htmlFor="g_from"><input id="g_from" className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
-              <Field label="ถึง" htmlFor="g_to"><input id="g_to" className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+              <Field label="ตั้งแต่" htmlFor="g_from"><input id="g_from" className="input" type="date" value={from} disabled={!!localDays} onChange={(e) => setFrom(e.target.value)} /></Field>
+              <Field label="ถึง" htmlFor="g_to"><input id="g_to" className="input" type="date" value={to} disabled={!!localDays} onChange={(e) => setTo(e.target.value)} /></Field>
             </Row>
             <p className="text-sm text-muted">ระบบรวมไฟล์ที่แก้ในโฟลเดอร์ (ไม่นับไฟล์ที่ .gitignore ข้ามไว้) เป็นวันละ 1 รายการ แก้ข้อความให้ตรงกับงานที่ทำ แล้วกดบันทึก</p>
             <p className="text-sm text-muted">สถานะหมายถึงงานส่วนนั้นเสร็จหรือยัง ระบบใช้ผลจากบันทึกการพัฒนา และแก้สถานะเองได้ทั้งรายการใหม่และรายการที่บันทึกแล้ว</p>
@@ -189,6 +189,7 @@ export function CommitImport({ projects, onClose, initialProjectId, initialFrom,
                             <input type="checkbox" className="mt-2" checked={note.on} onChange={e => setNotePicks(current => ({...current, [n.ref]: {...note, on: e.target.checked}}))} aria-label={n.title}/>
                             <div className="flex-1 min-w-0 space-y-2">
                               {n.logged && <span className="pill pill-ok">บันทึกแล้ว · แก้ไขได้</span>}
+                              {n.detail && <p className="whitespace-pre-wrap text-sm text-muted">{n.detail}</p>}
                               <p className="text-xs text-muted">{n.statusEvidence}</p>
                               <PickFields p={note} upd={change => setNotePicks(current => ({...current, [n.ref]: {...note, ...change, on: true}}))} withStatus />
                             </div>
